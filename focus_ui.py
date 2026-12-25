@@ -122,9 +122,12 @@ class FocusPanel(QFrame):
             self.pause_action.setVisible(c.mode!='complete')
         if event:
             self.alert(event)
+        if self.owner.page==0:
+            self.owner.update_home_time()
         if self.owner.page==5 and self.owner.refresh_stats:
             self.owner.refresh_stats()
         if self.owner.page==1 and self.owner.index==c.idx and self.owner.tracked:
+            self.owner.update_total(c.idx)
             self.owner.tracked.setText('زمان تایمر این درس   •   \u200e'+duration(self.owner.db.seconds(c.idx,manual=False)+sum(c.pending.values()))+'    (جدا از ثبت دستی)')
 
     def alert(self,event):

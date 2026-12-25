@@ -2,13 +2,13 @@
 import os
 import subprocess
 from datetime import date,timedelta
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from PySide6.QtCore import Qt,QTimer,QUrl
 from PySide6.QtGui import QDesktopServices,QColor
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QScrollArea,QComboBox,QPlainTextEdit,
         QFileDialog,QSizePolicy,QCheckBox)
 from academy import (fa, jalali, datestr, clock, minute, STATUS, DAYS, read_backup)
-from catalog import resolve_file, kind, ext, VIDEO, AUDIO
+from catalog import resolve_file, kind, ext, VIDEO, AUDIO, DIRECT, file_title
 from design import (box,row,card,label,button,nav_icon,bar,metric,percent,Ring,theme,
                     emblem,shortcut_icon)
 from focus_ui import FocusPanel,settings_block
@@ -60,7 +60,11 @@ def one_line(w):
 
 
 def hours(seconds):
-    return fa(f'{seconds//3600} س و {seconds//60%60} د')
+    if 0<seconds<60:
+        return fa(f'{seconds} ثانیه')
+    if seconds<3600:
+        return fa(f'{seconds//60} دقیقه')
+    return fa(f'{seconds//3600}:{seconds//60%60:02d} ساعت')
 
 
 class Window(QMainWindow):
@@ -269,7 +273,13 @@ class Window(QMainWindow):
         r.addWidget(Illustration('celebrate' if n==done else db.badge(ix),150,hero.parentWidget()))
         r.addWidget(Ring(done,n))
         metrics = row(l)
-        metric(metrics,'مطالعهٔ امروز',hours(db.activity()[today]),10)
+        self.home_time = metric(metrics,'مطالعهٔ امروز','',10)
+        self.elapsed_before = db.activity()[today]
+        timer = self.focus.clock
+        self.live_day = today
+        if timer.idx is not None:
+            self.elapsed_before -= db.tasks[timer.idx]['logged'].get(today.isoformat(),0)
+        self.update_home_time()
         metric(metrics,'درس‌های مانده',fa(n-done),3)
         metric(metrics,'پایان برنامه',jalali(db.dates[-1]),1)
         c = card(l)
@@ -291,6 +301,14 @@ class Window(QMainWindow):
                 button(r,'مشاهدهٔ همه',lambda:self.go(4),'flat')
             for i in overdue[:4]:
                 self.task_row(c,i,True)
+
+    def update_home_time(self):
+        timer = self.focus.clock
+        value = self.elapsed_before
+        if timer.idx is not None:
+            value += self.db.tasks[timer.idx]['logged'].get(self.live_day.isoformat(),0)
+            value += timer.pending.get(self.live_day,0)
+        self.home_time.setText(hours(value))
 
     def task_row(self,c,i,late=False):
         db = self.db
@@ -316,6 +334,8 @@ class Window(QMainWindow):
     def status(self,i,status):
         if self.db.tasks[i]['status']==2 and status!=2 and not tell(self,'وضعیت درس انجام‌شده را تغییر می‌دهی؟',confirm=True):
             return self.go(self.page,self.index,True)
+        if status==2 and self.focus.clock.idx==i:
+            self.focus.shutdown()
         self.db.save(i,'status',status)
         self.go(self.page,self.index,True)
 
@@ -328,7 +348,7 @@ class Window(QMainWindow):
     def open_file(self,root,rel,reveal=False):
         try:
             target = resolve_file(self.db.roots[root]['path'],rel)
-            if reveal or ext(rel) not in VIDEO|AUDIO|{'pdf','txt','png','jpg','jpeg','webp'}:
+            if reveal or ext(rel) not in DIRECT:
                 subprocess.Popen([str(Path(os.environ['WINDIR'])/'explorer.exe'),'/select,',str(target)])
             elif not QDesktopServices.openUrl(QUrl.fromLocalFile(str(target))):
                 tell(self,'برنامه‌ای برای باز کردن این فایل پیدا نشد. از نمایش در پوشه استفاده کن.')
@@ -353,9 +373,12 @@ class Window(QMainWindow):
         r.addWidget(Illustration(db.badge(i),124,completed=t['status']==2))
         h = row(a)
         if t['path']:
-            btn = 'پخش بیرونی' if ext(t['path']) in VIDEO|AUDIO else 'مشاهدهٔ فایل'
-            button(h,btn,lambda:self.open_lesson(i),'mint')
-            button(h,'نمایش در پوشه',lambda:self.open_file(t['root'],t['path'],True))
+            direct = ext(t['path']) in DIRECT
+            if direct:
+                btn = 'پخش بیرونی' if ext(t['path']) in VIDEO|AUDIO else 'مشاهدهٔ فایل'
+                button(h,btn,lambda:self.open_lesson(i),'mint')
+            button(h,'نمایش در پوشه',lambda:self.open_file(t['root'],t['path'],True),
+                   'soft' if direct else 'mint')
         h.addStretch()
         c = card(l,margin=15)
         r = row(c)
@@ -364,18 +387,30 @@ class Window(QMainWindow):
         select(r,STATUS,t['status'],lambda value:self.status(i,value),10)
         if t['status']!=2:
             button(r,'انجام شد',lambda:self.status(i,2),icon=11)
+        elif db.done()<len(db.tasks):
+            button(r,'درس ناتمام',lambda:self.go(1,db.next_index()),'flat')
+        if self.focus.clock.idx==i and self.focus.clock.mode not in ('idle','complete'):
+            label(c,'با ثبت انجام این درس، تایمرش هم پایان می‌یابد.','muted',wrap=True)
         self.tracked = label(c,'زمان تایمر این درس   ·   \u200e'+duration(db.seconds(i,manual=False)),'tag',wrap=True)
         r = row(c)
         label(r,'امروز، خارج از تایمر')
         manual = spin(r,1440,t['manual'].get(date.today().isoformat(),0),suffix=' دقیقه')
-        manual.valueChanged.connect(lambda v:self.manual(i,v))
         r.addStretch()
-        label(r,'مجموع این درس   ·   '+hours(db.seconds(i)),'muted')
+        self.lesson_total = label(r,'','muted')
+        def save_manual(value):
+            db.log_manual(i,value)
+            self.update_total(i)
+        manual.valueChanged.connect(save_manual)
+        self.update_total(i)
         c = card(l,margin=15)
         label(c,'یادداشت درس','heading')
         memo(c,t['note'],'چه یاد گرفتی؟ دفعهٔ بعد از کجا شروع می‌کنی؟',lambda x:db.save(i,'note',x))
         if t['root']:
-            self.files(l,t['root'],db.resources(i),'منابع پوشهٔ دوره   ·   فایل‌های همین فصل در ابتدا')
+            related = db.resources(i)
+            chapter = PurePosixPath(t['path']).parent
+            nearby = [f for f in related if PurePosixPath(f).parent==chapter]
+            self.files(l,t['root'],nearby or related,'فایل‌های همین فصل' if nearby else 'منابع دوره',
+                       more=len(related)>len(nearby) and bool(nearby))
         c = card(l,margin=15)
         r = row(c)
         custom = checkbox(r,'ساعت ویژهٔ این درس',bool(t['time']))
@@ -385,31 +420,46 @@ class Window(QMainWindow):
         minutes = spin(r,720,t['duration'],suffix=' دقیقه')
         minutes.setSpecialValueText('طبق مسیر')
         def save_slot():
-            db.save(i,'time',gettime(time) if custom.isChecked() else '')
-            db.save(i,'duration',minutes.value())
+            db.set_slot(i,gettime(time) if custom.isChecked() else '',minutes.value())
             self.go(1,i,True)
         custom.toggled.connect(time.setEnabled)
         button(r,'ثبت زمان',save_slot)
         label(c,'تغییر این ساعت فقط برای همین درس است. برای تایمر از نوبت بعد اعمال می‌شود.','muted',wrap=True)
 
-    def manual(self,i,value):
-        self.db.log_manual(i,value)
-        self.go(1,i,True)
+    def update_total(self,i):
+        clock = self.focus.clock
+        pending = sum(clock.pending.values()) if clock.idx==i else 0
+        self.lesson_total.setText('مجموع درس   ·   '+hours(self.db.seconds(i)+pending))
 
-
-    def files(self,l,rid,files,title):
+    def files(self,l,rid,files,title,more=False):
         if not files:
             return
-        c = card(l,margin=15)
-        label(c,title+'   ·   '+fa(len(files)),'heading',wrap=True)
+        c = card(l,margin=15,spacing=7)
+        head = row(c)
+        label(head,title+'   ·   '+fa(len(files)),'heading',1,True)
+        if more:
+            button(head,'همهٔ منابع',lambda:self.go(7),'flat')
         r = row(c)
-        q = select(r,files,0,width=14)
+        q = select(r,[file_title(f) for f in files],0,width=13)
+        q.setAccessibleName('انتخاب فایل جانبی')
         q.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Fixed)
-        q.setLayoutDirection(Qt.LeftToRight)
-        path = label(c,files[0],'muted',wrap=True)
-        q.currentTextChanged.connect(path.setText)
-        button(r,'مشاهده',lambda:self.open_file(rid,q.currentText()))
-        button(r,'در پوشه',lambda:self.open_file(rid,q.currentText(),True))
+        for i,f in enumerate(files):
+            q.setItemData(i,f,Qt.ToolTipRole)
+        def selected():
+            return files[q.currentIndex()]
+        open_btn = button(r,'باز کردن',lambda:self.open_file(rid,selected()))
+        button(r,'در پوشه',lambda:self.open_file(rid,selected(),True))
+        hint = label(c,'','muted',wrap=True)
+        def describe(*args):
+            rel = selected()
+            q.setToolTip(rel)
+            direct = ext(rel) in DIRECT
+            open_btn.setVisible(direct)
+            trail = [self.db.roots[rid]['label'],*PurePosixPath(rel).parts[:-1]]
+            suffix = '' if direct else '    ·    برای استفاده، فایل را در پوشه ببین.'
+            hint.setText('پوشهٔ فایل    '+ ' / '.join('\u2068'+name+'\u2069' for name in trail)+suffix)
+        q.currentIndexChanged.connect(describe)
+        describe()
 
     def library(self,l):
         c = card(l)
@@ -576,7 +626,7 @@ class Window(QMainWindow):
         button(r,'بازیابی / ورود',self.restore)
         button(r,'پوشهٔ داده',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(db.folder))))
         label(c,'\u200e'+str(db.path),'muted',wrap=True)
-        label(c,'آکادمی فرزین   ·   نسخهٔ عمومی ۱٫۰٫۰','tag')
+        label(c,'آکادمی فرزین   ·   نسخهٔ عمومی ۱٫۰٫۱','tag')
 
     def backup(self):
         if self.unlocked():

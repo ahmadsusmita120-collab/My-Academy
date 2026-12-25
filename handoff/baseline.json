@@ -1,6 +1,6 @@
 {
   "product": "Farzin AI Academy Public",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "date": "2026-12-25",
   "distribution": "local-only",
   "platform": "Windows x64",
@@ -13,18 +13,23 @@
     "pyinstaller": "6.22.3"
   },
   "tests": {
-    "ui": 11,
+    "ui": 19,
     "storage_calendar_and_focus": 18,
     "failed": 0
   },
-  "native_verify_exit": 0,
   "extracted_verify_exit": 0,
   "initial_counts": {
     "paths": 0,
     "lessons": 0
   },
-  "exe_sha256": "f9833995ed6a03874d06c55671e5243a65283619720ea2e56414f9956112663e",
-  "windows_zip_sha256": "03ea1118be5ba95c5b74c9b398f3a9ed4278b2212e9aff27b3c874dbec6b79ea",
-  "windows_zip_bytes": 40891769,
-  "windows_files": 246
+  "exe_sha256": "afeb238091ed3bf90136c7c3e20a545979ef1c2eca67f0afb8ffc883b1d386a7",
+  "windows_zip_sha256": "fe4a3060f4cfd34f10a39209cfbfc24d574682cbe6b108745721ecf65dfd0bb9",
+  "windows_zip_bytes": 40897009,
+  "windows_files": 246,
+  "qt_platform": "offscreen",
+  "scenarios": [
+    "architecture",
+    "python"
+  ],
+  "decoded_test_clips": 10
 }

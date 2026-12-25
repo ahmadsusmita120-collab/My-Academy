@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFil
     QHeaderView, QLineEdit, QMessageBox, QPlainTextEdit, QScrollArea, QSpinBox,
     QStackedWidget, QTimeEdit, QTreeWidget, QTreeWidgetItem, QWidget, QAbstractItemView)
 from academy import fa, jalali, DAYS, calendar, lesson, new_plan, uid
-from catalog import MODES, classify, kind, local_path, manual_lines, scan
+from catalog import MODES, file_title, classify, kind, local_path, manual_lines, scan
 from design import box, row, card, label, button, emblem, object_pixmap
 from subjects import TITLES
 from motion import Surface
@@ -116,6 +116,7 @@ class Editor(QDialog):
         self.saved = {t['id'] for t in self.db.tasks} if edit else set()
         self.items = deepcopy(self.db.tasks) if edit else []
         self.worker = None
+        self.cancel_scan = False
         self.setWindowTitle('ویرایش مسیر' if edit else 'مسیر تازه')
         self.resize(min(920,parent.width()-40),min(780,parent.screen().availableGeometry().height()-82))
         self.setMinimumSize(700,470)
@@ -178,6 +179,7 @@ class Editor(QDialog):
         self.path = line(r,'یا نشانی پوشه را اینجا بچسبان',length=32767)
         self.path.setLayoutDirection(Qt.LeftToRight)
         self.add = button(r,'بررسی نشانی',lambda:self.begin(self.path.text().strip().strip('"')))
+        self.path.returnPressed.connect(self.add.click)
         self.roots = QComboBox()
         self.roots.setMinimumContentsLength(16)
         self.roots.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -202,7 +204,8 @@ class Editor(QDialog):
     def refresh_roots(self):
         self.roots.clear()
         for r in self.p['roots']:
-            self.roots.addItem(r['label']+'    ·    \u200e'+r['path'])
+            self.roots.addItem(r['label']+'    ·    '+fa(len(r['files']))+' فایل')
+            self.roots.setItemData(self.roots.count()-1,r['path'],Qt.ToolTipRole)
         self.roots.setCurrentIndex(self.roots.count()-1)
         self.root_changed()
 
@@ -247,6 +250,7 @@ class Editor(QDialog):
                     raise ValueError('این پوشه با یکی از پوشه‌های مسیر هم‌پوشانی دارد. برای افزودن فایل تازه، «اسکن دوباره» را بزن.')
         except (ValueError,OSError) as e:
             return tell(self,e)
+        self.cancel_scan = False
         self.status.setText('در حال خواندن نام فایل‌ها…')
         self.stack.setEnabled(False)
         self.next.setEnabled(False)
@@ -255,7 +259,8 @@ class Editor(QDialog):
         self.worker.start()
 
     def reject(self):
-        if self.worker and self.worker.isRunning():
+        if self.worker is not None:
+            self.cancel_scan = True
             self.worker.requestInterruption()
             self.status.setText('در حال لغو بررسی…')
             return
@@ -263,6 +268,10 @@ class Editor(QDialog):
 
     def loaded(self,path,current,result):
         self.worker.wait()
+        self.worker.deleteLater()
+        self.worker = None
+        if self.cancel_scan:
+            result = None
         self.stack.setEnabled(True)
         self.next.setEnabled(True)
         if result is None or isinstance(result,str):
@@ -271,7 +280,10 @@ class Editor(QDialog):
         files,skipped,errors = result
         mode = self.mode.currentIndex()
         lessons = classify(files,mode)
-        if not files or (not lessons and not current):
+        if current and errors and not files:
+            self.status.setText('امکان خواندن پوشه نیست. فهرست قبلی حفظ شد.')
+            return
+        if not current and not lessons:
             self.status.setText('در این حالت درسی پیدا نشد. نوع فایل را تغییر بده یا درس دستی بنویس.'+
                                 fa(f'   {skipped} رد شده، {errors} خطای دسترسی'))
             return
@@ -292,6 +304,14 @@ class Editor(QDialog):
                 fa(f'{missing} درس قبلی پیدا نشد. پیوند آن‌ها غیرفعال می‌شود. نشانی را تغییر می‌دهی؟'),confirm=True):
             self.status.setText('نشانی قبلی حفظ شد.')
             return
+        if current and errors:
+            # Never lose previous resource links on a partially unreadable scan.
+            scanned = {x.casefold() for x in files}
+            files = files + [x for x in current['files'] if x.casefold() not in scanned]
+        lookup = {f.casefold():f for f in files}
+        for t in self.items:
+            if t['root']==r['id']:
+                t['path'] = lookup.get(t['path'].casefold(),t['path'])
         r.update(path=path,files=files,mode=mode)
         if not current:
             self.p['roots'].append(r)
@@ -306,7 +326,10 @@ class Editor(QDialog):
         self.refresh_roots()
         self.roots.setCurrentIndex(self.p['roots'].index(r))
         self.count()
-        self.status.setText(fa(f'{added} درس تازه  ·  {len(files)-len(known)+missing} منبع  ·  {skipped} نادیده  ·  {errors} خطا  ·  {missing} پیوند گمشده'))
+        counts = [f'{added} درس تازه',f'{len(set(lookup)-known)} منبع جانبی']
+        counts.extend(f'{value} {name}' for value,name in (
+            (skipped,'مورد رد شده'),(errors,'خطای دسترسی'),(missing,'فایل پیدا نشد')) if value)
+        self.status.setText(fa('   ·   '.join(counts)))
         if not self.name.text().strip():
             self.name.setText(r['label'])
 
@@ -342,7 +365,11 @@ class Editor(QDialog):
         for t in self.items:
             w = QTreeWidgetItem([t['title'],t['section'],kind(t['path'])])
             w.setData(0,Qt.UserRole,t['id'])
-            w.setToolTip(0,folders.get(t['root'],'دستی')+'    '+t['path'])
+            trail = [folders.get(t['root'],'دستی')]
+            if t['path']:
+                trail.extend(PurePosixPath(t['path']).parts[:-1])
+                trail.append(file_title(t['path']))
+            w.setToolTip(0,'   /   '.join(trail))
             w.setFlags(w.flags()|Qt.ItemIsEditable)
             if t['id'] in self.saved:
                 w.setFlags(w.flags() & ~Qt.ItemIsUserCheckable)
@@ -424,7 +451,7 @@ class Editor(QDialog):
         self.fixed = checkbox(r,'شروع در ساعت مشخص',bool(p['time']))
         self.time = timing(r,p['time'])
         r.addStretch()
-        label(r,'در غیر این صورت، ساعت آزاد است.','muted')
+        label(r,'اگر خاموش باشد، ساعت آزاد است.','muted')
         r = row(c)
         self.dinner = checkbox(r,'وقفهٔ شام',p['dinner'])
         self.out = timing(r,p['out'])
@@ -453,8 +480,13 @@ class Editor(QDialog):
                       out=gettime(self.out),back=gettime(self.back))
         if self.p['dinner']:
             from academy import minute
-            if not 0<(minute(self.p['back'])-minute(self.p['out']))%1440<=360:
+            gap = (minute(self.p['back'])-minute(self.p['out']))%1440
+            if not 0<gap<=360:
                 raise ValueError('وقفهٔ شام باید بین یک دقیقه و شش ساعت باشد.')
+            if (minute(self.p['time'])-minute(self.p['out']))%1440<gap:
+                raise ValueError('شروع مطالعه در زمان شام است. ساعت شروع یا وقفه را تغییر بده.')
+            if self.p['duration']*self.p['pace']+gap>1440:
+                raise ValueError('مطالعه و شام با هم از یک شبانه‌روز بیشتر می‌شوند.')
 
     def update_summary(self,*args):
         self.time.setEnabled(self.fixed.isChecked())
@@ -467,7 +499,7 @@ class Editor(QDialog):
             dates = calendar(self.p,n)
             self.summary.setText(fa(f'{n} درس در {len(set(dates))} روز مطالعه   ·   {self.p["duration"]*self.p["pace"]} دقیقه در روز\n'
                                      f'اولین درس {jalali(dates[0])}   ←   پایان برنامه {jalali(dates[-1])}'))
-            self.info.setText('تغییر تقویم، پیشرفت درس‌ها را حفظ می‌کند.')
+            self.info.setText('تغییر تقویم، پیشرفت درس‌ها را حفظ می‌کند.' if self.edit else 'بعداً هم می‌توانی زمان‌ها را تغییر بدهی.')
         except (ValueError,IndexError) as e:
             self.summary.setText(str(e))
             self.info.setText('')

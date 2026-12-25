@@ -5,15 +5,15 @@ from zipfile import ZipFile, ZIP_DEFLATED
 import os, shutil, sys, subprocess, tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = ROOT/'dist'/'Farzin-AI-Academy'
-OUT = ROOT/'release'
-VERSION = '1.0.0'
+VERSION = '1.0.1'
+APP = ROOT/'dist'/VERSION/'Farzin-AI-Academy'
+OUT = ROOT/'release'/VERSION
 NAME = 'Farzin-AI-Academy'
 BAD = {'.db','.sqlite','.sqlite3','.ini','.lock','.log','.mdmp','.pyc'}
 
 
 def package():
-    OUT.mkdir(exist_ok=True)
+    OUT.mkdir(parents=True,exist_ok=True)
     licenses = APP/'licenses'
     shutil.copytree(ROOT/'licenses',licenses,dirs_exist_ok=True)
     for dep,file in [('PyInstaller','COPYING.txt'),('jdatetime','LICENSE'),('jalali_core','LICENSE')]:

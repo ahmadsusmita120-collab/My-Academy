@@ -7,8 +7,15 @@ from academy import fa, jalali, STATUS
 from design import card,button,row,label,percent
 from setup_ui import line
 from catalog import kind
+from subjects import normalized
 
 ROLE = Qt.UserRole
+
+
+def search_key(text):
+    # Persian & Arabic variants, ZWNJ, separators and numerals.
+    digits = str.maketrans('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','01234567890123456789')
+    return normalized(text.translate(digits)).replace(' ','')
 
 
 def lesson_tree(l,owner,indices=None,hierarchy=True,selected=None):
@@ -54,7 +61,7 @@ def lesson_tree(l,owner,indices=None,hierarchy=True,selected=None):
         w = QTreeWidgetItem(parent,[fa(i+1)+'   '+t['title'],jalali(db.dates[i]),STATUS[t['status']]])
         w.setToolTip(0,t['title']+'\n'+kind(t['path'])+'   ·   '+' / '.join(branch))
         w.setData(0,ROLE,i)
-        leaves.append((w,(' '.join(branch)+' '+t['title']).casefold()))
+        leaves.append((w,search_key(' '.join(branch)+' '+t['title']+' '+t['path'])))
         if i==current:
             chosen = w
         if t['status']==2:
@@ -81,7 +88,7 @@ def lesson_tree(l,owner,indices=None,hierarchy=True,selected=None):
         opener.setText('باز کردن درس' if w and w.data(0,ROLE) is not None else 'نمایش شاخه')
     tree.currentItemChanged.connect(describe)
     def filter_items(raw):
-        query = raw.strip().casefold()
+        query = search_key(raw)
         tree.setUpdatesEnabled(False)
         tree.setAnimated(False)
         found = None
@@ -93,11 +100,16 @@ def lesson_tree(l,owner,indices=None,hierarchy=True,selected=None):
             w.setHidden(all(w.child(i).isHidden() for i in range(w.childCount())))
             if query:
                 w.setExpanded(not w.isHidden())
+        if not query and chosen is not None:
+            found = chosen
         tree.setCurrentItem(found)
+        if found:
+            tree.scrollToItem(found)
         tree.setUpdatesEnabled(True)
         tree.setAnimated(owner.motion_enabled)
         describe(found)
     search.textChanged.connect(filter_items)
+    search.returnPressed.connect(visit)
     tree.expandToDepth(0)
     if chosen or leaves:
         w = chosen or leaves[0][0]

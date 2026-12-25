@@ -295,8 +295,11 @@ class Store:
         self.daily()
 
     def save(self,i,k,v):
+        self.update_lesson(i,**{k:v})
+
+    def update_lesson(self,i,**changes):
         self.daily()
-        t = {**self.tasks[i],k:v}
+        t = {**self.tasks[i],**changes}
         with self.conn:
             self.conn.execute('UPDATE lessons SET content=? WHERE id=?',(encode(t),t['id']))
         self.tasks[i] = t
@@ -340,18 +343,29 @@ class Store:
                 daily[date.fromisoformat(k)] += 60*v
         return daily
 
+    def set_slot(self,i,time,duration):
+        check((not time or valid_time(time)) and integer(duration,0,720))
+        self.update_lesson(i,time=time,duration=duration)
+
     def session(self,i):
         p,t = self.cfg,self.tasks[i]
         start = t['time'] or p['time']
         if start and not t['time']:
             m = minute(start)
+            out = minute(p['out'])
+            pause = (minute(p['back'])-out)%1440 if p['dinner'] else 0
+            def available(at):
+                elapsed = (at-out)%1440
+                return at + max(0,pause-elapsed)
+            m = available(m)
             for prev in self.tasks[i-i%p['pace']:i]:
+                if prev['time']:
+                    m = minute(prev['time'])
+                m = available(m)
                 length = prev['duration'] or p['duration']
-                if p['dinner'] and (minute(p['out'])-m)%1440<length:
-                    m += (minute(p['back'])-minute(p['out']))%1440
-                m += length
-                if p['dinner'] and m%1440==minute(p['out']):
-                    m += (minute(p['back'])-minute(p['out']))%1440
+                if (out-m)%1440<length:
+                    m += pause
+                m = available(m+length)
             start = f'{m//60%24:02}:{m%60:02}'
         return {**p,'time':start,'duration':t['duration'] or p['duration'],
                 'dinner':bool(start and p['dinner'])}
@@ -360,7 +374,9 @@ class Store:
         if self.cfg['badge']!='auto':
             return self.cfg['badge']
         t = self.tasks[i]
-        return match(t['title']) or match(t['section']) or match(self.cfg['name']) or 'books'
+        folder = self.roots.get(t['root'],{}).get('label','')
+        return (match(t['title']) or match(t['section']) or match(folder)
+                or match(self.cfg['name']) or 'books')
 
     def next_index(self):
         return next((i for i,t in enumerate(self.tasks) if t['status']!=2),len(self.tasks)-1)
@@ -379,5 +395,9 @@ class Store:
             return []
         assigned = {a['path'] for a in self.tasks if a['root']==t['root']}
         parent = PurePosixPath(t['path']).parent
+        stem = PurePosixPath(t['path']).stem.casefold()
+        def priority(rel):
+            p = PurePosixPath(rel)
+            return (p.parent != parent,p.stem.casefold()!=stem)
         return sorted((x for x in self.roots[t['root']]['files'] if x not in assigned),
-                      key=lambda x:PurePosixPath(x).parent!=parent)
+                      key=priority)

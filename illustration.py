@@ -38,7 +38,7 @@ class Illustration(QWidget):
 
     def eventFilter(self, obj, event):
         if event.type() == QEvent.Resize:
-            self.setVisible(event.size().width() >= 840 and not self.art.isNull())
+            self.setVisible(event.size().width() >= 720 and not self.art.isNull())
         return False
 
     @staticmethod

@@ -9,6 +9,9 @@ READING = set("pdf epub txt md doc docx ppt pptx odt odp xls xlsx".split())
 EXTRAS = set(("srt vtt ass sub zip rar 7z jpg jpeg webp gif png bmp tif tiff psd ai svg "
               "dwg dxf skp rvt ifc rfa 3dm 3ds max blend obj stl fbx cad pln "
               "csv py ipynb html css js java cpp c sql json unitypackage").split())
+SUBTITLES = {'srt','vtt','ass','sub'}
+DIRECT = VIDEO | AUDIO | {'pdf','txt','png','jpg','jpeg','webp'}
+EXTRAS.update('tsv toml yaml yml tsx jsx vue rs go rb php cs h hpp kotlin kt swift dart scss r lua sql sqlproj pln ply dae glb gltf 3mf las eps svgz c4d grasshopper gh'.split())
 SUPPORTED = VIDEO | AUDIO | READING | EXTRAS
 MODES = ['خودکار', 'ویدئو و صدا', 'کتاب و جزوه', 'رسانه و متن', 'همهٔ فایل‌های پشتیبانی‌شده']
 MODE_TYPES = [None, VIDEO | AUDIO, READING, VIDEO | AUDIO | READING, SUPPORTED]
@@ -21,7 +24,13 @@ def ext(rel):
 def kind(rel):
     e = ext(rel)
     return ('ویدئو' if e in VIDEO else 'صدا' if e in AUDIO else 'متن' if e in READING
-            else 'فایل تمرین' if rel else 'تمرین')
+            else 'زیرنویس' if e in SUBTITLES else 'فایل تمرین' if rel else 'تمرین')
+
+
+def file_title(rel):
+    # Separate the extension from bidirectional names without changing the actual path.
+    path = PureWindowsPath(rel)
+    return '\u2068'+path.stem+'\u2069   ·   \u200e'+path.suffix[1:].upper()
 
 
 def natural(s):
@@ -78,7 +87,7 @@ def scan(path, cancelled=lambda: False):
                     try:
                         attrs = getattr(entry.stat(follow_symlinks=False),'st_file_attributes',0)
                         if (entry.name.startswith('.') or entry.is_symlink() or attrs & (2|4|1024)
-                                or entry.name.lower() in ('node_modules','__pycache__','venv')):
+                                or entry.name.lower() in ('node_modules','__pycache__','venv','__macosx')):
                             ignored += 1
                             continue
                         f = Path(entry.path)
@@ -101,7 +110,7 @@ def scan(path, cancelled=lambda: False):
 def classify(files, mode):
     types = MODE_TYPES[mode]
     if not mode:
-        types = next((t for t in (VIDEO|AUDIO, READING, SUPPORTED)
+        types = next((t for t in (VIDEO|AUDIO, READING, SUPPORTED-SUBTITLES)
                       if any(ext(f) in t for f in files)), set())
     return [f for f in files if ext(f) in types]
 

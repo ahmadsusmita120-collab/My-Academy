@@ -1,0 +1,30 @@
+{
+  "product": "Farzin AI Academy Public",
+  "version": "1.0.0",
+  "date": "2026-12-25",
+  "distribution": "local-only",
+  "platform": "Windows x64",
+  "format": "academy.public/1",
+  "python": "3.13.7",
+  "sqlite": "3.50.4",
+  "packages": {
+    "PySide6_Essentials": "6.12.1",
+    "jdatetime": "6.1.1",
+    "pyinstaller": "6.22.3"
+  },
+  "tests": {
+    "ui": 11,
+    "storage_calendar_and_focus": 18,
+    "failed": 0
+  },
+  "native_verify_exit": 0,
+  "extracted_verify_exit": 0,
+  "initial_counts": {
+    "paths": 0,
+    "lessons": 0
+  },
+  "exe_sha256": "f9833995ed6a03874d06c55671e5243a65283619720ea2e56414f9956112663e",
+  "windows_zip_sha256": "03ea1118be5ba95c5b74c9b398f3a9ed4278b2212e9aff27b3c874dbec6b79ea",
+  "windows_zip_bytes": 40891769,
+  "windows_files": 246
+}

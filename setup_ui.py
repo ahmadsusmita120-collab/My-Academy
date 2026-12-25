@@ -14,11 +14,16 @@ from catalog import MODES, file_title, classify, kind, local_path, manual_lines,
 from design import box, row, card, label, button, emblem, object_pixmap
 from subjects import TITLES
 from motion import Surface
+from help_ui import bind_help, show_guide
+from guide_content import EDITOR_TOPICS
 
 
-def tell(parent,text,title='آکادمی فرزین',confirm=False):
+def tell(parent,text,title=None,confirm=False):
     m = QMessageBox(parent)
-    m.setWindowTitle(title)
+    owner = parent
+    while owner is not None and not hasattr(owner,'academy_name'):
+        owner = owner.parentWidget()
+    m.setWindowTitle(title or getattr(owner,'academy_name','آکادمی من'))
     m.setTextFormat(Qt.PlainText)
     m.setText(str(text))
     if confirm:
@@ -125,6 +130,8 @@ class Editor(QDialog):
         emblem(head,'pin',50)
         self.title = label(head,'','title',1)
         self.counter = label(head,'','tag')
+        self.guide_button = button(head,'راهنما',self.help,'soft',12)
+        self.help_key = bind_help(self,self.help)
         self.stack = QStackedWidget()
         outer.addWidget(self.stack,1)
         self.sources(self.panel())
@@ -138,6 +145,9 @@ class Editor(QDialog):
         for b in self.findChildren(type(self.prev)):
             b.setAutoDefault(False)
         self.goto(step)
+
+    def help(self):
+        show_guide(self,EDITOR_TOPICS[self.stack.currentIndex()])
 
     def panel(self):
         scroll = QScrollArea()

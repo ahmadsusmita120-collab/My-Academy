@@ -9,6 +9,7 @@ from academy import Store,new_plan,lesson
 from design import init
 from setup_ui import tell,Editor
 from window import Window
+from help_ui import Guide
 
 
 def verify(app,folder):
@@ -17,6 +18,16 @@ def verify(app,folder):
     window.show()
     app.processEvents()
     assert not db.pid and window.layoutDirection()==Qt.RightToLeft
+    from PySide6.QtWidgets import QLineEdit
+    assert window.academy_name=='آکادمی من'
+    window.findChild(QLineEdit,'learnerName').setText('رضا')
+    assert window.windowTitle()=='آکادمی رضا'
+    guide = Guide(window)
+    guide.show()
+    app.processEvents()
+    guide.query.setText('تایمر')
+    assert guide.topic=='timer'
+    guide.close()
     editor = Editor(window)
     editor.name.setText('مسیر آزمایش')
     editor.raw.setPlainText('تمرین اول\nتمرین دوم')
@@ -28,6 +39,7 @@ def verify(app,folder):
     editor.advance()
     db.save(0,'status',2)
     window.build()
+    assert window.brand.text()=='آکادمی رضا'
     for page in (0,1,2,3,4,5,6,7):
         window.go(page)
         app.processEvents()
@@ -40,6 +52,11 @@ def verify(app,folder):
     db = Store(folder)
     assert db.tasks[0]['status']==2
     db.close()
+
+
+def profile_folder():
+    # Keep the original public profile AND lock when the product is renamed.
+    return Path(QStandardPaths.writableLocation(QStandardPaths.GenericDataLocation))/'Farzin AI Academy Public'
 
 
 def main():
@@ -58,7 +75,7 @@ def main():
                 print(errors,file=sys.stderr)
             return 1
         return 0
-    folder = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation))
+    folder = profile_folder()
     try:
         folder.mkdir(parents=True,exist_ok=True)
         lock = QLockFile(str(folder/'academy.lock'))

@@ -34,11 +34,11 @@ def main():
                 raise RuntimeError('Bad archive')
             for file in z.namelist():
                 path = Path(file)
-                if (set(path.parts) & {'.venv','qa','data','backups','temp','.git','__pycache__'}
+                if (set(path.parts) & {'.venv','qa','data','backups','temp','creator','.git','__pycache__'}
                     or path.suffix.lower() in {'.sqlite','.sqlite3','.db','.lock','.ini','.log','.pyc'}
                     or (path.suffix=='.json' and path.name!='baseline.json')):
                     raise RuntimeError('Review unexpected file: '+file)
-                if path.suffix in {'.py','.md','.txt','.cmd','.json','.exe','.pyd','.dll'}:
+                if path.suffix in {'.py','.md','.html','.txt','.cmd','.json','.exe','.pyd','.dll'}:
                     raw = z.read(file).lower()
                     for location in (Path.home(),ROOT):
                         if any(x.lower().encode() in raw for x in (str(location),location.as_posix())):

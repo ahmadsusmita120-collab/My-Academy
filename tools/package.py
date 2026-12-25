@@ -5,10 +5,10 @@ from zipfile import ZipFile, ZIP_DEFLATED
 import os, shutil, sys, subprocess, tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '1.0.1'
-APP = ROOT/'dist'/VERSION/'Farzin-AI-Academy'
+VERSION = '1.0.2'
+APP = ROOT/'dist'/VERSION/'My-Academy'
 OUT = ROOT/'release'/VERSION
-NAME = 'Farzin-AI-Academy'
+NAME = 'My-Academy'
 BAD = {'.db','.sqlite','.sqlite3','.ini','.lock','.log','.mdmp','.pyc'}
 
 
@@ -22,7 +22,7 @@ def package():
         shutil.copy2(src,licenses/(dep+'.txt'))
     shutil.copy2(Path(sys.base_prefix)/'LICENSE.txt',licenses/'Python.txt')
     shutil.copy2(ROOT/'assets'/'OFL.txt',licenses/'Vazirmatn.txt')
-    for f in ('THIRD_PARTY.md','docs/QUICKSTART_FA.txt','requirements.txt'):
+    for f in ('THIRD_PARTY.md','docs/QUICKSTART_FA.txt','docs/START-FA.html','requirements.txt'):
         shutil.copy2(ROOT/f,APP/Path(f).name)
     dest = OUT/f'{NAME}-{VERSION}-windows-x64.zip'
     files = sorted(f for f in APP.rglob('*') if f.is_file())

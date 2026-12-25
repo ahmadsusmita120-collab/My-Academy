@@ -11,7 +11,8 @@ set PYINSTALLER_CONFIG_DIR=%CD%\temp\packaging
 set TEMP=%CD%\temp
 set TMP=%TEMP%
 if not exist temp mkdir temp
+".venv\Scripts\python.exe" tools\make_guide.py || exit /b 1
 ".venv\Scripts\python.exe" -m unittest discover -s tests -v || exit /b 1
 ".venv\Scripts\python.exe" main.py --verify-ui || exit /b 1
-".venv\Scripts\python.exe" -m PyInstaller --clean --distpath dist\1.0.1 --noconfirm --onedir --noupx --windowed --icon assets\academy.ico --name Farzin-AI-Academy --add-data "assets;assets" --exclude-module tkinter main.py || exit /b 1
+".venv\Scripts\python.exe" -m PyInstaller --clean --distpath dist\1.0.2 --noconfirm --onedir --noupx --windowed --icon assets\academy.ico --name My-Academy --version-file tools\version_info.txt --add-data "assets;assets" --exclude-module tkinter main.py || exit /b 1
 ".venv\Scripts\python.exe" tools\package.py || exit /b 1

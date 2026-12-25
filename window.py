@@ -16,6 +16,8 @@ from focus import duration
 from illustration import Illustration
 from motion import Glass, Surface, Transition, preferences, motion_default
 from roadmap import lesson_tree,Flow
+from guide_content import PAGE_TOPICS
+from help_ui import bind_help, show_guide
 from setup_ui import Editor,tell,line,spin,timing,gettime,checkbox,badges
 
 PAGES = ['امروز','درس‌ها','هفته','ماه آموزشی','درخت مهارت','آمار','تنظیمات','منابع']
@@ -75,19 +77,56 @@ class Window(QMainWindow):
         self.dark = self.pref.value('dark',False,bool)
         self.motion_enabled = self.pref.value('motion',motion_default(),bool)
         theme(self.dark)
-        self.setWindowTitle('آکادمی فرزین   |   Farzin AI Academy Public')
+        self.learner = self.pref.value('learner','',str)
+        self.setWindowTitle(self.academy_name)
         self.setMinimumSize(890,540)
         screen = self.screen().availableGeometry()
         self.resize(min(screen.width()-36,1270),min(screen.height()-50,855))
         self.page = self.index = 0
         self.tracked = self.refresh_stats = None
         self.map_mode = False
+        self.help_key = bind_help(self,self.help)
         self.focus = FocusPanel(self)
         self.build()
         self.today = date.today()
         self.day_timer = QTimer(self)
         self.day_timer.timeout.connect(self.check_date)
         self.day_timer.start(20000)
+
+    @property
+    def academy_name(self):
+        return 'آکادمی '+(self.learner or 'من')
+
+    def show_identity(self):
+        full = self.academy_name
+        self.setWindowTitle(full)
+        title = self.brand if self.db.pid else self.heading
+        title.setText(title.fontMetrics().elidedText(full,Qt.ElideRight,124 if self.db.pid else 340))
+        title.setToolTip(full)
+        title.setAccessibleName(full)
+
+    def rename(self,text):
+        # Allow ordinary Persian joiners, strip formatting that reverses the surrounding title.
+        safe = ''.join(c for c in text if c not in '\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u200b')
+        self.learner = ' '.join(safe.split())
+        if self.learner:
+            self.pref.setValue('learner',self.learner)
+        else:
+            self.pref.remove('learner')
+        self.pref.sync()
+        self.show_identity()
+
+    def identity_field(self,l):
+        c = card(l,margin=13,spacing=5)
+        r = row(c)
+        label(r,'نام شما','heading')
+        field = line(r,'اختیاری، مثلاً رضا',self.learner,32)
+        field.setObjectName('learnerName')
+        field.setAccessibleName('نام شما، اختیاری')
+        field.setAlignment(Qt.AlignRight | Qt.AlignAbsolute)
+        field.textChanged.connect(self.rename)
+        field.editingFinished.connect(lambda:field.setText(self.learner))
+        label(r,'برای «آکادمی من» کادر را خالی بگذار.','muted',wrap=True)
 
     def check_date(self):
         if self.today!=date.today():
@@ -115,7 +154,7 @@ class Window(QMainWindow):
             l = box(rail,margin=13,spacing=5)
             r = row(l,4)
             emblem(r,'books',41)
-            label(r,'آکادمی فرزین','brand')
+            self.brand = one_line(label(r,self.academy_name,'brand',1))
             l.addSpacing(5)
             self.selector = select(l,[p['name'] for p in db.plans.values()],list(db.plans).index(db.pid),
                                    self.switch,9)
@@ -128,12 +167,13 @@ class Window(QMainWindow):
                 nav_icon(b,ICONS[i])
                 self.nav[i] = b
             l.addStretch()
-            button(l,'راهنمای استفاده',self.help,'flat')
         main = col(frame,1,0)
         top = row(main,14)
         top.setContentsMargins(24,12,24,7)
         self.heading = label(top,'','title',1)
         self.date_label = label(top,datestr(date.today()),'muted')
+        self.guide_button = button(top,'راهنمای استفاده',self.help,'soft',12)
+        self.guide_button.setToolTip('راهنمای همین صفحه • F1')
         self.toggle_theme = shortcut_icon(top,'sun' if self.dark else 'moon',self.appearance,'روشن / تاریک')
         main.addWidget(self.focus)
         self.scroll = QScrollArea()
@@ -194,7 +234,12 @@ class Window(QMainWindow):
         self.page,self.index = page,index
         for n,b in self.nav.items():
             b.setChecked(n==page)
-        self.heading.setText(PAGES[page] if db.pid else 'آکادمی فرزین')
+        if db.pid:
+            self.heading.setText(PAGES[page])
+        self.heading.ensurePolished()
+        if db.pid:
+            self.brand.ensurePolished()
+        self.show_identity()
         widget = Surface()
         l = box(widget,margin=19,spacing=13)
         if not db.pid:
@@ -212,7 +257,8 @@ class Window(QMainWindow):
         self.transition.reveal()
 
     def welcome(self,l):
-        hero = card(l,'hero',margin=28)
+        self.identity_field(l)
+        hero = card(l,'hero',margin=22)
         r = row(hero)
         a = col(r,1,10)
         label(a,'یادگیری شخصی   /   کاملاً آفلاین','mint')
@@ -228,7 +274,7 @@ class Window(QMainWindow):
         for img,title,body in [
             ('folder','۱   منابع را انتخاب کن','چند پوشهٔ فیلم، کتاب یا صوت اضافه کن. می‌توانی فقط تمرین‌های خودت را بنویسی.'),
             ('pin','۲   مسیر را بچین','هر پوشه یک شاخه است. پیش از شروع، نام، ترتیب و درس‌های هر شاخه را بازبینی کن.'),
-            ('clock','۳   زمان بده','روزهای آزاد و زمان مطالعه‌ات را مشخص کن. هر روز از اولین درس ناتمام ادامه بده.')]:
+            ('clock','۳   زمان مطالعه را بچین','روزهای آزاد و زمان مطالعه‌ات را مشخص کن. هر روز از اولین درس ناتمام ادامه بده.')]:
             c = card(tiles,stretch=1)
             emblem(c,img,64)
             label(c,title,'heading',wrap=True)
@@ -236,14 +282,9 @@ class Window(QMainWindow):
             c.addStretch()
         r = row(l)
         label(r,'درس‌ها و پیشرفت روی این دستگاه ذخیره می‌شوند. فایل‌های اصلی جابه‌جا نمی‌شوند.','muted',1,True)
-        button(r,'راهنمای استفاده',self.help,'flat')
 
     def help(self):
-        tell(self,'۱. «مسیر تازه» را بزن. نام مهارت را بنویس و پوشه‌هایش را یکی‌یکی انتخاب کن. برای درس دستی هر خط یک درس است. مثلاً «طراحی > پرسپکتیو > تمرین اول».\n\n'
-             '۲. درس‌ها را بازبینی کن. با دو کلیک عنوان و شاخه را تغییر بده و با بالاتر و پایین‌تر ترتیب را بچین. فایل‌های جانبی در «منابع» می‌مانند.\n\n'
-             '۳. تاریخ، روزها و مدت هر درس را تعیین کن. در «امروز» اولین درس ناتمام را باز کن، تایمر را بزن و پس از پایان، انجام درس را تأیید کن.\n\n'
-             '۴. در «درخت مهارت» روی شاخه‌ها بزن یا به نمای نمودار برو. برای افزودن فیلم جدید، در «منابع» ویرایش را باز کن و «اسکن دوباره» را بزن.\n\n'
-             '۵. از «تنظیمات» پشتیبان بگیر. فایل‌های اصلی باید جداگانه نگهداری شوند.','راهنمای سریع')
+        show_guide(self,PAGE_TOPICS[self.page] if self.db.pid else 'start')
 
     def home(self,l):
         db = self.db
@@ -599,6 +640,7 @@ class Window(QMainWindow):
 
     def settings(self,l):
         db = self.db
+        self.identity_field(l)
         c = card(l)
         r = row(c)
         label(r,'برنامهٔ مسیر','heading',1)
@@ -626,7 +668,7 @@ class Window(QMainWindow):
         button(r,'بازیابی / ورود',self.restore)
         button(r,'پوشهٔ داده',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(db.folder))))
         label(c,'\u200e'+str(db.path),'muted',wrap=True)
-        label(c,'آکادمی فرزین   ·   نسخهٔ عمومی ۱٫۰٫۱','tag')
+        label(c,'My Academy   ·   نسخهٔ ۱٫۰٫۲','tag')
 
     def backup(self):
         if self.unlocked():

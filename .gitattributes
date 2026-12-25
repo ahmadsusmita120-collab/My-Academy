@@ -4,3 +4,4 @@
 *.ttf binary
 *.ico binary
 assets/OFL.txt -text -diff
+docs/START-FA.html -diff

@@ -117,7 +117,7 @@ class FocusPanel(QFrame):
         self.toggle_btn.setText(action)
         self.stop_btn.setText('بستن' if c.mode=='complete' else 'پایان')
         if self.tray:
-            self.tray.setToolTip('آکادمی فرزین   •   '+caption)
+            self.tray.setToolTip(self.owner.academy_name+'   •   '+caption)
             self.pause_action.setText(action)
             self.pause_action.setVisible(c.mode!='complete')
         if event:
@@ -138,10 +138,10 @@ class FocusPanel(QFrame):
         p.setAttribute(Qt.WA_ShowWithoutActivating)
         p.setAttribute(Qt.WA_TranslucentBackground)
         p.setLayoutDirection(Qt.RightToLeft)
-        p.setWindowTitle('آکادمی فرزین')
+        p.setWindowTitle(self.owner.academy_name)
         p.setFixedWidth(395)
         l = card(box(p),'hero',margin=20)
-        label(l,'آکادمی فرزین   •   '+fa(f'جلسهٔ {self.clock.idx+1}'),'mint')
+        label(l,self.owner.academy_name+'   •   '+fa(f'جلسهٔ {self.clock.idx+1}'),'mint',wrap=True)
         label(l,title,'heroTitle')
         label(l,text,'white',wrap=True)
         a = row(l)

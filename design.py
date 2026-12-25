@@ -26,7 +26,7 @@ PATHS = [
 ]
 
 def init(app):
-    app.setApplicationName('Farzin AI Academy Public')
+    app.setApplicationName('My Academy')
     app.setStyle('Fusion')
     for ttf in (BUNDLE/'assets').glob('*.ttf'):
         QFontDatabase.addApplicationFont(str(ttf))

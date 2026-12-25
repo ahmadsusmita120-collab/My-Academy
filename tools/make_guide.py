@@ -47,14 +47,19 @@ li{margin:8px 0;padding-right:4px}li::marker{color:#077269;font-weight:bold}ol{l
 <section><h2>برنامه را چطور باز کنم؟</h2>
 <ol><li>روی فایل فشردهٔ ویندوز با پسوند <bdi>ZIP</bdi> کلیک راست کن. «استخراج همه» یا <bdi>Extract All</bdi> را بزن. محل را انتخاب کن و «استخراج» را بزن.</li>
 <li>پوشهٔ بازشده و بعد پوشهٔ <bdi>My-Academy</bdi> را باز کن. روی <bdi>My-Academy.exe</bdi> دو بار کلیک کن. ممکن است ویندوز پسوند <bdi>.exe</bdi> را نشان ندهد.</li>
+<li>اگر خطای <bdi>MSVCP140</bdi> یا <bdi>VCRUNTIME140</bdi> دیدی، پیش‌نیاز <bdi>Microsoft Visual C++ v14 x64</bdi> را از نشانی رسمی داخل <bdi>QUICKSTART_FA.txt</bdi> بگیر و نصب کن.</li>
 <li>پوشهٔ <bdi>_internal</bdi> را کنار برنامه نگه دار. وارد حسابی نمی‌شوی و اینترنت هم لازم نیست. اگر نسخهٔ قبلی عمومی باز است، اول آن را ببند.</li></ol>
 <p>اگر صفحهٔ زیر را دیدی، آماده‌ای. اگر دوست داری در «نام شما» اسم خودت را بنویس. با نوشتن رضا، عنوان به «آکادمی رضا» تغییر می‌کند. «ساخت اولین مسیر» را بزن. برای راهنمای همان صفحه روی «راهنمای استفاده» یا کلید <bdi>F1</bdi> بزن.</p>
 <img class="screen" alt="صفحهٔ آغاز و دکمهٔ ساخت اولین مسیر" src="data:image/png;base64,@@SCREEN@@"></section>
 <section id="toc"><h2>کجای کار هستی؟</h2><nav>@@NAV@@</nav></section>
 @@BODY@@
+<details><summary>مجوز متن و تصاویر</summary><div dir="ltr" style="white-space:pre-wrap">@@MIT@@</div>
+<div dir="auto" style="white-space:pre-wrap">@@ART@@</div></details>
 <details><summary>مجوز قلم وزیرمتن</summary><div dir="ltr">@@LICENSE@@</div></details></main></body></html>'''
     return (template.replace('@@SCREEN@@',encode('docs/welcome.png')).replace('@@NAV@@',''.join(toc))
             .replace('@@BODY@@',''.join(body)).replace('@@FONT@@',encode('assets/Vazirmatn-Regular.ttf'))
+            .replace('@@MIT@@',escape((ROOT/'LICENSE').read_text(encoding='utf-8')))
+            .replace('@@ART@@',escape((ROOT/'ASSETS.md').read_text(encoding='utf-8')))
             .replace('@@LICENSE@@',escape((ROOT/'assets/OFL.txt').read_text(encoding='utf-8'))))
 
 

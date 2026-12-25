@@ -1,5 +1,6 @@
 """Persian desktop shell. Pages are constructed from the active path only."""
 import os
+import sys
 import subprocess
 from datetime import date,timedelta
 from pathlib import Path, PurePosixPath
@@ -668,7 +669,13 @@ class Window(QMainWindow):
         button(r,'بازیابی / ورود',self.restore)
         button(r,'پوشهٔ داده',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(db.folder))))
         label(c,'\u200e'+str(db.path),'muted',wrap=True)
-        label(c,'My Academy   ·   نسخهٔ ۱٫۰٫۲','tag')
+        label(c,'My Academy   ·   نسخهٔ ۱٫۰٫۳   ·   FARZIFY','tag')
+
+        label(c,'کد و مستندات تحت MIT © ۲۰۲۶ FARZIFY  ·  تصاویر با مجوز جداگانه', 'muted', wrap=True)
+        label(c,'Qt، PySide6 و Shiboken6 با LGPLv3 و تقویم jalali_core با LGPLv2.1 یا بالاتر. متن مجوزها و راهنمای جایگزینی در پوشهٔ برنامه است.', 'muted', wrap=True)
+        base = Path(sys.executable if getattr(sys, 'frozen', False) else __file__).resolve().parent
+        notices = QUrl.fromLocalFile(str(base / 'licenses'))
+        button(c,'مشاهدهٔ پوشهٔ مجوزها',lambda:QDesktopServices.openUrl(notices))
 
     def backup(self):
         if self.unlocked():

@@ -1,6 +1,6 @@
 {
   "product": "My Academy",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "date": "2026-12-25",
   "distribution": "local-only",
   "platform": "Windows x64",
@@ -10,27 +10,45 @@
   "packages": {
     "PySide6_Essentials": "6.12.1",
     "jdatetime": "6.1.1",
-    "pyinstaller": "6.22.3"
+    "pyinstaller": "6.22.3",
+    "jalali_core": "1.0.1",
+    "shiboken6": "6.12.1"
   },
   "tests": {
     "ui_and_help": 28,
     "storage_calendar_and_focus": 18,
-    "failed": 0
+    "failed": 0,
+    "release_notices": 4,
+    "total": 50
   },
   "extracted_verify_exit": 0,
   "initial_counts": {
     "paths": 0,
     "lessons": 0
   },
-  "exe_sha256": "971ffa8d6dcb9d17b901e1702e406aa4ed2e77c2fe221b855fb5619b0d80085f",
-  "windows_zip_sha256": "83a9108a41963441ab59bbe0c727f56d0d3dc73296bc00ebbb449602d684d7e0",
-  "windows_zip_bytes": 41633155,
-  "windows_files": 247,
+  "exe_sha256": "2970ee3545a438e509d388bfdc0ccc43694606a32029474bb7490e63ce8da339",
+  "windows_zip_sha256": "b1e74c4c0c9ee345d4dd04227ca51fd22732e9e87ee5284eb2ca487efb4fad64",
+  "windows_zip_bytes": 108007001,
+  "windows_files": 211,
   "qt_platform": "offscreen",
   "scenarios": [
     "architecture",
     "python"
   ],
-  "decoded_test_clips": 10,
-  "help_topics": 12
+  "help_topics": 12,
+  "license": "MIT",
+  "assets": "ASSETS.md",
+  "publisher": "FARZIFY",
+  "qt_source_archives": 5,
+  "system_vc_runtime": true,
+  "replacement_checks": [
+    "PySide6",
+    "shiboken6",
+    "jalali_core"
+  ],
+  "decoded_test_clips_in_1_0_2": 10,
+  "publication_branch": "main",
+  "release_tag": "v1.0.3",
+  "commit_identity": "FARZIFY / GitHub noreply",
+  "public_assets_folder": "release/1.0.3/github-assets"
 }

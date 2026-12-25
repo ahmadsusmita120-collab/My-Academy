@@ -25,11 +25,16 @@ def main():
     source = OUT/(prefix+'-source.zip')
     handoff = OUT/(prefix+'-handoff.zip')
     for path,paths in [(source,[]),(handoff,['HANDOFF.md','AGENTS.md','README.md','PROJECT_REPORT_FA.md',
-                                         'THIRD_PARTY.md','docs','handoff'])]:
+                                         'LICENSE','ASSETS.md','THIRD_PARTY.md','licenses','assets/OFL.txt','docs','handoff'])]:
         git('archive','--format=zip',f'--prefix={prefix}/','-o',str(path),'HEAD',*paths)
     checksums = []
     for package in [binary,source,handoff]:
         with ZipFile(package) as z:
+            for required in ('LICENSE','ASSETS.md','THIRD_PARTY.md','licenses/Qt-SHA256.txt'):
+                folder = NAME if package == binary else prefix
+                content = z.read(folder+'/'+required).replace(b'\r\n',b'\n')
+                if content != (ROOT/required).read_bytes().replace(b'\r\n',b'\n'):
+                    raise RuntimeError('License mismatch: '+required)
             if z.testzip():
                 raise RuntimeError('Bad archive')
             for file in z.namelist():

@@ -1,8 +1,8 @@
 """Shared path tree and zoomable one-level-at-a-time skill map."""
 from PySide6.QtCore import Qt, QRectF
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen,QBrush,QFont,QFontMetrics
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen,QBrush,QFont,QFontMetrics,QPalette
 from PySide6.QtWidgets import (QApplication,QGraphicsScene,QGraphicsView,QGraphicsPathItem,
-                               QTreeWidget,QTreeWidgetItem,QHeaderView,QAbstractItemView)
+                               QTreeWidget,QTreeWidgetItem,QHeaderView,QAbstractItemView,QStyledItemDelegate)
 from academy import fa, jalali, STATUS
 from design import card,button,row,label,percent
 from setup_ui import line
@@ -10,6 +10,15 @@ from catalog import kind
 from subjects import normalized
 
 ROLE = Qt.UserRole
+ACCENT = ROLE + 1
+
+
+class LessonColors(QStyledItemDelegate):
+    """Resolve the current palette without rebuilding a filtered or expanded tree."""
+    def initStyleOption(self,option,index):
+        super().initStyleOption(option,index)
+        if index.data(ACCENT):
+            option.palette.setColor(QPalette.Text,option.palette.color(QPalette.Link))
 
 
 def search_key(text):
@@ -24,6 +33,7 @@ def lesson_tree(l,owner,indices=None,hierarchy=True,selected=None):
     h = row(l)
     search = line(h,'جست‌وجو در نام درس و شاخه‌ها…')
     tree = QTreeWidget()
+    tree.setItemDelegate(LessonColors(tree))
     tree.setUniformRowHeights(True)
     tree.setRootIsDecorated(hierarchy)
     tree.setHeaderLabels(['درس و شاخه','تاریخ','وضعیت'])
@@ -65,11 +75,11 @@ def lesson_tree(l,owner,indices=None,hierarchy=True,selected=None):
         if i==current:
             chosen = w
         if t['status']==2:
-            w.setForeground(2,QColor('#239e8b'))
+            w.setData(2,ACCENT,True)
     for w,n,total in nodes.values():
         w.setText(2,fa(f'{n} از {total}'))
         w.setText(1,percent(n,total))
-        w.setForeground(0,QColor('#39b5a2' if owner.dark else '#0a6c64'))
+        w.setData(0,ACCENT,True)
     l.addWidget(tree,1)
     footer = row(l)
     selected_label = label(footer,'','muted',1,True)
@@ -132,10 +142,11 @@ class Node(QGraphicsPathItem):
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip(title)
         dark = QApplication.instance().property('academyDark')
-        self.setBrush(QColor('#15555b' if head else '#233d4a' if dark else '#ffffff'))
-        self.setPen(QPen(QColor('#52ac9e'),1.4))
+        self.setBrush(QColor(('#12665f' if dark else '#096a5e') if head else '#1c3757' if dark else '#ffffff'))
+        self.setPen(QPen(QColor('#64cbd1' if dark else '#9ac2ba'),1.4))
+        info_color=('#f2fdfa' if dark else '#f3eddf') if head else ('#8bf1dc' if dark else '#08766c')
         for offset,text,size,color in ((9,title,11,'white' if head or dark else '#153942'),
-                                      (37,info,9,'#edd197' if head else '#62cfb9' if dark else '#08766c')):
+                                      (37,info,9,info_color)):
             font = QFont('Vazirmatn',size)
             from PySide6.QtWidgets import QGraphicsSimpleTextItem
             item = QGraphicsSimpleTextItem(QFontMetrics(font).elidedText(text,Qt.ElideLeft,194),self)
@@ -163,7 +174,7 @@ class Flow(QGraphicsView):
         self.setRenderHint(QPainter.Antialiasing)
         self.setDragMode(QGraphicsView.ScrollHandDrag)
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
-        self.setBackgroundBrush(QColor('#12212c' if owner.dark else '#eff6f6'))
+        self.setBackgroundBrush(QColor('#11243c' if owner.dark else '#f7f9fa'))
         self.setLayoutDirection(Qt.LeftToRight)
         self.setStyleSheet('QGraphicsView{border:0;border-radius:12px;}')
         r = row(l)

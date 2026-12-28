@@ -3,7 +3,7 @@ from PySide6.QtCore import (Qt, QEvent, QRectF, QPointF, QVariantAnimation,
                             QEasingCurve, QSettings, QAbstractAnimation)
 from PySide6.QtGui import (QColor, QLinearGradient, QRadialGradient, QPainter,
                            QPainterPath, QPen, QBrush, QPixmap)
-from PySide6.QtWidgets import QApplication, QWidget, QFrame, QPushButton
+from PySide6.QtWidgets import QApplication, QWidget, QFrame, QPushButton, QDialog
 
 
 def motion_default():
@@ -122,16 +122,120 @@ def is_dark():
     return bool(QApplication.instance().property('academyDark'))
 
 
+# Reflection, lit face and lower edge for each source at the entrance.
+ENTRY_COLORS={
+    'course':('#19d8c5','#80ecd5','#54d9c8'),
+    'book':('#449dff','#99ceff','#77b4ff'),
+    'school':('#ff774f','#ffbe90','#ff927a'),
+}
+
+
+def _window_light(p,x,y,radius,angle,colors):
+    """Project a single rosette of colored panes in perspective onto the backdrop."""
+    p.save()
+    p.translate(x,y)
+    p.rotate(angle)
+    p.shear(-.31,0)
+    p.scale(radius/300,radius/365)
+    for swatch in colors:
+        # A small band of shadow separates the panes as light spreads out.
+        for points,scale in (
+            ([(14,0),(111,-43),(199,0),(111,43)],1.0),
+            ([(215,0),(266,-53),(404,0),(266,53)],.66),
+            ([(123,51),(206,8),(253,61),(219,90),(147,93)],.56)):
+            pane=QPainterPath()
+            pane.moveTo(*points[0])
+            for point in points[1:]:
+                pane.lineTo(*point)
+            pane.closeSubpath()
+            ray=QLinearGradient(0,0,388,0)
+            for t,alpha in ((0,51),(.28,147),(.55,100),(1,0)):
+                color=QColor(swatch)
+                color.setAlpha(round(alpha*scale))
+                ray.setColorAt(t,color)
+            p.fillPath(pane,ray)
+        p.rotate(45)
+    p.restore()
+
+
+def _night_layers():
+    """Cache two focus depths of our local artwork. No screen captures or desktop effects."""
+    app=QApplication.instance()
+    if hasattr(app,'_academy_night'):
+        return app._academy_night
+    from PySide6.QtWidgets import QGraphicsScene,QGraphicsBlurEffect
+    width,height,pad=1320,880,96
+    pix=QPixmap(width+pad*2,height+pad*2)
+    pix.fill(QColor('#0b152d'))
+    with QPainter(pix) as p:
+        p.setRenderHint(QPainter.Antialiasing)
+        p.translate(pad,pad)
+        board=QRectF(-pad,-pad,pix.width(),pix.height())
+        # Vary hue along the whole glass surface, keeping the reading area dark.
+        base=QLinearGradient(0,0,width,height*.68)
+        for t,c in [(0,'#472132'),(.31,'#151c38'),(.55,'#0e203c'),(.78,'#0c303e'),(1,'#0b182c')]:
+            base.setColorAt(t,QColor(c))
+        p.fillRect(board,base)
+        glow(p,board,44,138,548,(244,81,53),125)
+        glow(p,board,330,-75,350,(204,42,93),94)
+        glow(p,board,126,800,522,(16,116,209),136)
+        glow(p,board,875,-32,433,(15,136,188),129)
+        glow(p,board,1068,716,524,(1,162,155),157)
+        glow(p,board,1280,395,362,(16,85,177),148)
+        # Complementary projections from the edges leave the centre quiet.
+        _window_light(p,64,78,433,-26,
+                      ('#f45558','#ffae3c','#e15561','#f8964b','#c04259','#ea605e','#d95661','#ec8451'))
+        _window_light(p,1048,830,530,18,
+                      ('#0b65c3','#11b4de','#08bd9f','#0774d4','#18bac0','#1981d9','#00c3a5','#1288d5'))
+        _window_light(p,117,935,370,9,
+                      ('#0875ba','#0f91cd','#1f78d1','#2958cb','#307ddc','#2187e6','#3c5fc4','#1ab7d7'))
+    scene=QGraphicsScene()
+    item=scene.addPixmap(pix)
+    blur=QGraphicsBlurEffect()
+    blur.setBlurHints(QGraphicsBlurEffect.QualityHint)
+    item.setGraphicsEffect(blur)
+    # A gentle penumbra for the exposed backdrop and deeper diffusion under cards.
+    from random import Random
+    from PySide6.QtGui import QImage
+    grain=Random(204).randbytes(256*256)
+    tile=QPixmap.fromImage(QImage(grain,256,256,256,QImage.Format_Grayscale8))
+    def layer(radius,shade):
+        blur.setBlurRadius(radius)
+        result=QPixmap(width,height)
+        result.fill(QColor('#0c1b31'))
+        with QPainter(result) as p:
+            scene.render(p,QRectF(0,0,width,height),QRectF(pad,pad,width,height),Qt.IgnoreAspectRatio)
+            p.fillRect(result.rect(),QColor(4,12,30,shade))
+            p.setOpacity(.024)
+            p.drawTiledPixmap(result.rect(),tile)
+        return result
+    app._academy_night=(layer(10,96),layer(68,39))
+    scene.clear()
+    return app._academy_night
+
+
+def backdrop(p,widget,frosted=False):
+    """Align the background at window coordinates, even inside scrolled views."""
+    if not is_dark():
+        p.fillRect(widget.rect(),QColor('#f6f7f9'))
+        return
+    root=widget.window()
+    point=widget.mapTo(root,widget.rect().topLeft())
+    pix=_night_layers()[int(frosted)]
+    p.setRenderHint(QPainter.SmoothPixmapTransform)
+    p.drawPixmap(QRectF(-point.x(),-point.y(),root.width(),root.height()),pix,QRectF(pix.rect()))
+
+
+class Sheet(QDialog):
+    def paintEvent(self,event):
+        with QPainter(self) as p:
+            backdrop(p,self)
+
+
 class Surface(QWidget):
     def paintEvent(self, event):
-        dark = is_dark()
         with QPainter(self) as p:
-            r = QRectF(self.rect())
-            w = r.width()
-            p.fillRect(r,QColor('#0d1822' if dark else '#eff4f7'))
-            glow(p,r,.15*w,130,470,(25,153,147),51 if dark else 36)
-            glow(p,r,.94*w,335,520,(75,107,177),42 if dark else 30)
-            glow(p,r,.29*w,835,440,(67,117,131),28 if dark else 18)
+            backdrop(p,self)
 
 
 class Glass(QFrame):
@@ -144,74 +248,78 @@ class Glass(QFrame):
 
     def enterEvent(self,e):
         super().enterEvent(e)
-        if not self.rail:
-            self.hover.to(1.,240)
+        if not self.rail and is_dark():
+            self.hover.to(1.,220)
 
     def leaveEvent(self,e):
         super().leaveEvent(e)
-        self.hover.to(0.,260)
+        if self.hover.value:
+            self.hover.to(0.,245)
 
     def paintEvent(self,event):
-        dark = is_dark()
+        dark=is_dark()
         with QPainter(self) as p:
             p.setRenderHint(QPainter.Antialiasing)
-            r = QRectF(self.rect()).adjusted(.7,.7,-.7,-.7)
-            w,h = r.width(),r.height()
+            r=QRectF(self.rect()).adjusted(.7,.7,-.7,-.7)
+            w,h=r.width(),r.height()
             if self.rail:
-                bg = QLinearGradient(0,0,0,h)
-                bg.setColorAt(0,QColor('#19303c' if dark else '#f7ffff'))
-                bg.setColorAt(.48,QColor('#11202c' if dark else '#ffffff'))
-                bg.setColorAt(1,QColor('#11242e' if dark else '#f0f8f9'))
-                p.fillRect(self.rect(),bg)
-                p.setPen(QColor(132,179,187,86))
-                p.drawLine(0,0,0,self.height())
+                if dark:
+                    backdrop(p,self,True)
+                    p.fillRect(self.rect(),QColor(7,18,42,155))
+                    rim=QLinearGradient(0,0,0,h)
+                    rim.setColorAt(0,QColor(162,226,255,102))
+                    rim.setColorAt(.5,QColor(190,237,251,40))
+                    rim.setColorAt(1,QColor(106,245,212,90))
+                    p.fillRect(QRectF(0,0,1.2,h+2),rim)
+                else:
+                    p.fillRect(self.rect(),QColor('#ffffff'))
+                    p.fillRect(0,0,1,self.height(),QColor('#e5e9ef'))
                 return
-            a = self.hover.value
-            radius = 17 if self.hero else 14
-            shape = QPainterPath()
+            radius=(21 if self.hero else 17) if dark else 12
+            shape=QPainterPath()
             shape.addRoundedRect(r,radius,radius)
+            if not dark:
+                p.fillPath(shape,QColor('#ffffff'))
+                p.setPen(QPen(QColor('#dce5e6' if self.hero else '#e4e9ef'),1))
+                p.drawPath(shape)
+                if self.hero:
+                    p.setPen(Qt.NoPen)
+                    p.setBrush(QColor('#087666'))
+                    p.drawRoundedRect(QRectF(w-3,17,3.5,min(h-32,54)),1.75,1.75)
+                return
+            a=self.hover.value
+            p.save()
             p.setClipPath(shape)
-            fill = QLinearGradient(0,0,w,h*.7)
+            backdrop(p,self,True)
+            tint=QLinearGradient(0,0,w,min(h*1.25,340))
             if self.hero:
-                fill.setColorAt(0,QColor(19,80,86,239))
-                fill.setColorAt(.48,QColor(21,54,70,249))
-                fill.setColorAt(1,QColor(16,35,53,251))
-            elif dark:
-                fill.setColorAt(0,QColor(39,61,72,168))
-                fill.setColorAt(.52,QColor(22,37,48,202))
-                fill.setColorAt(1,QColor(33,52,68,168))
+                tint.setColorAt(0,QColor(35,34,65,123))
+                tint.setColorAt(.59,QColor(17,42,76,114))
+                tint.setColorAt(1,QColor(11,70,94,105))
             else:
-                fill.setColorAt(0,QColor(255,255,255,208))
-                fill.setColorAt(.58,QColor(255,255,255,232))
-                fill.setColorAt(1,QColor(246,253,255,190))
-            p.fillRect(r,fill)
-            if self.hero:
-                glow(p,r,w*.17,h*1.22,235,(46,207,179),round(85+28*a))
-                glow(p,r,w*.78,-h*.46,260,(103,144,195),62)
-                # A pair of gently curved, translucent planes behind the type.
-                for dy,alpha in ((0,26),(16,14)):
-                    wave = QPainterPath(QPointF(0,h*.27+dy))
-                    wave.cubicTo(.26*w,h*1.52+dy,.38*w,-h*.26+dy,.74*w,-8+dy)
-                    wave.lineTo(.9*w,-2)
-                    wave.lineTo(0,-2)
-                    wave.closeSubpath()
-                    veil = QLinearGradient(0,0,w*.71,0)
-                    veil.setColorAt(0,QColor(203,254,249,alpha))
-                    veil.setColorAt(1,QColor(203,254,249,0))
-                    p.fillPath(wave,veil)
-            gloss = QLinearGradient(0,0,0,min(h,68))
-            gloss.setColorAt(0,QColor(255,255,255,24 if self.hero else 12 if dark else 90))
-            gloss.setColorAt(1,QColor(255,255,255,0))
-            p.fillRect(r,gloss)
+                tint.setColorAt(0,QColor(28,36,64,139))
+                tint.setColorAt(1,QColor(14,32,55,147))
+            p.fillRect(r,tint)
+            sheen=QLinearGradient(0,0,0,min(h,160))
+            sheen.setColorAt(0,QColor(252,248,255,20 if self.hero else 15))
+            sheen.setColorAt(.48,QColor(224,242,255,7))
+            sheen.setColorAt(1,QColor(202,239,250,3))
+            p.fillRect(r,sheen)
+            entry=self.property('entryKind')
+            if entry in ENTRY_COLORS:
+                rgb=QColor(ENTRY_COLORS[entry][0]).getRgb()[:3]
+                glow(p,r,w*(.5 if h>=240 else .85),28,min(220,w*.63),rgb,round(56+a*10))
             if a:
-                glow(p,r,w*.81,0,220,(102,227,209),round(a*(18 if dark or self.hero else 34)))
-            p.setClipping(False)
-            stroke = QLinearGradient(0,0,w,h)
-            stroke.setColorAt(0,QColor(207,255,247,153 if self.hero else 67 if dark else 255))
-            stroke.setColorAt(.36,QColor(165,208,223,48 if dark or self.hero else 86))
-            stroke.setColorAt(1,QColor(116,203,190,round(56+90*a)))
-            p.setPen(QPen(QBrush(stroke),1.2))
+                glow(p,r,w*.79,0,280,(198,245,242),round(a*15))
+            p.restore()
+            rim=QLinearGradient(0,0,w,h)
+            for t,alpha,rgb in [(0,138,(255,235,213)),(.30,51,(255,228,223)),(.60,44,(180,221,255)),
+                                (.92,74,(156,246,236)),(1,111,(185,248,242))]:
+                rim.setColorAt(t,QColor(*rgb,round(alpha*(1 if self.hero else .78)+a*24)))
+            p.setPen(QPen(QBrush(rim),1))
             p.drawPath(shape)
+            p.setPen(QPen(QColor(241,246,255,32 if self.hero else 21),1))
+            p.drawLine(QPointF(radius+1,1.3),QPointF(w-radius,1.3))
 
 
 class SoftButton(QPushButton):
@@ -229,17 +337,17 @@ class SoftButton(QPushButton):
 
     def paintEvent(self,e):
         super().paintEvent(e)
-        if not self.isEnabled() or (not self.light.value and not self.isDown()):
+        if not self.isEnabled() or not is_dark() or (not self.light.value and not self.isDown()):
             return
         with QPainter(self) as p:
             p.setRenderHint(QPainter.Antialiasing)
             a = self.light.value
             rect = QRectF(self.rect()).adjusted(1,1,-1,-1)
             g = QLinearGradient(0,0,self.width(),self.height())
-            g.setColorAt(0,QColor(182,251,238,int(39*a)))
-            g.setColorAt(1,QColor(88,199,186,int(20*a)))
+            g.setColorAt(0,QColor(213,241,255,int(22*a)))
+            g.setColorAt(1,QColor(167,237,221,int(18*a)))
             p.setBrush(QColor(5,32,55,42) if self.isDown() else QBrush(g))
-            p.setPen(QColor(93,200,184,int(114*a)))
+            p.setPen(QColor(197,236,251,int(84*a)))
             p.drawRoundedRect(rect,8,8)
 
 

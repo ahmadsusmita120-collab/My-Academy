@@ -1,4 +1,4 @@
-# My Academy 1.0.3 | اعلان اجزای همراه
+# My Academy 2.0.5 | اعلان اجزای همراه
 
 © 2026 FARZIFY. [MIT برای کد و متن](LICENSE) و [شرایط جداگانه برای نام و تصاویر](ASSETS.md) فقط ناظر بر بخش‌های متعلق به FARZIFY هستند. هیچ‌یک از مجوزهای وابستگی‌ها با MIT جایگزین نمی‌شود. نسخهٔ ویندوز، متن اعلان‌ها و سورس‌های زیر را در پوشهٔ مجاور فایل اجرایی قرار می‌دهد.
 
@@ -9,6 +9,11 @@
 - This software is based in part on the work of the Independent JPEG Group.
 - [jalali_core 1.0.1](https://pypi.org/project/jalali-core/1.0.1/) تحت LGPL نسخهٔ ۲٫۱ یا بالاتر است. متن در licenses/jalali_core.txt و سورس کامل استفاده‌شده با اعلان پدیدآورندگان در `_internal/jalali_core/__init__.py` قرار دارد.
 - [jdatetime 6.1.1](https://pypi.org/project/jdatetime/6.1.1/) اثر Milad Rastian با مجوز پایتون است. اعلان در licenses/jdatetime.txt و متن مجوز در licenses/Python.txt است.
+
+## خوانشگر PDF
+
+- [pypdfium2 5.16.1](https://pypi.org/project/pypdfium2/5.16.1/) با PDFium 161.0.8216.0 از wheel ویندوز x64 عرضه می‌شود. فایل باینری در `_internal/pypdfium2_raw/pdfium.dll` و شناسهٔ هر دو نسخه در `version.json` ماژول‌هایشان است. متن‌های BSD-3-Clause و Apache-2.0 و اعلان‌های مؤلفه‌های همراه از همان توزیع در `licenses/pdfium` نگهداری شده‌اند.
+- SHA-256 فایل `pypdfium2-5.16.1-py3-none-win_amd64.whl` برابر `90e3484ee3eec10daddf2d1509e7d7bd06e845437b76941e870720633df13391` است. شناسهٔ سورس موتور در بسته `5f9b5daac01fad24c0d6604d120922ce10a7b910` است. [کد اتصالات](https://github.com/pypdfium2-team/pypdfium2) و [سورس PDFium](https://pdfium.googlesource.com/pdfium/+/5f9b5daac01fad24c0d6604d120922ce10a7b910/) در اختیار سازنده‌اند.
 
 ## سورس کتابخانه‌ها و نحوهٔ جایگزینی
 

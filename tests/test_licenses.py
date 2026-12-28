@@ -8,6 +8,15 @@ from tools import compliance as c
 
 
 class ReleaseNotices(TestCase):
+    def test_pdfium_binary_and_notices(self):
+        import pypdfium2_raw
+        from importlib.metadata import distribution
+        c.check_digest(Path(pypdfium2_raw.__file__).with_name('pdfium.dll'),c.PDFIUM_DLL)
+        dep=distribution('pypdfium2')
+        self.assertIn('pypdfium2=='+dep.version,(c.ROOT/'requirements.txt').read_text())
+        self.assertIn('pypdfium2 '+dep.version,(c.ROOT/'THIRD_PARTY.md').read_text(encoding='utf8'))
+        self.assertTrue(any(f.name=='pdfium.txt' for f in dep.files))
+
     def test_scope(self):
         mit = (c.ROOT / 'LICENSE').read_text(encoding='utf8')
         self.assertIn('MIT License', mit)

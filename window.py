@@ -1,25 +1,28 @@
-"""Persian desktop shell. Pages are constructed from the active path only."""
+"""Persian desktop shell with a shared agenda and per-path learning pages."""
 import os
 import sys
 import subprocess
 from datetime import date,timedelta
 from pathlib import Path, PurePosixPath
 from PySide6.QtCore import Qt,QTimer,QUrl
-from PySide6.QtGui import QDesktopServices,QColor
+from PySide6.QtGui import QDesktopServices,QColor,QShortcut,QKeySequence
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QScrollArea,QComboBox,QPlainTextEdit,
         QFileDialog,QSizePolicy,QCheckBox)
 from academy import (fa, jalali, datestr, clock, minute, STATUS, DAYS, read_backup)
 from catalog import resolve_file, kind, ext, VIDEO, AUDIO, DIRECT, file_title
 from design import (box,row,card,label,button,nav_icon,bar,metric,percent,Ring,theme,
-                    emblem,shortcut_icon)
+                    emblem,theme_button,set_theme_icon)
 from focus_ui import FocusPanel,settings_block
 from focus import duration
 from illustration import Illustration
 from motion import Glass, Surface, Transition, preferences, motion_default
 from roadmap import lesson_tree,Flow
-from guide_content import PAGE_TOPICS
+from guide_content import PAGE_TOPICS,QUICK_STEPS,QUICK_CLASSIC,QUICK_RETURN
 from help_ui import bind_help, show_guide
 from setup_ui import Editor,tell,line,spin,timing,gettime,checkbox,badges
+from study_ui import StudyActions,start_choices
+from manage_ui import ManageActions
+from reader import open_pdf
 
 PAGES = ['امروز','درس‌ها','هفته','ماه آموزشی','درخت مهارت','آمار','تنظیمات','منابع']
 ICONS = [0,1,2,3,4,5,6,12]
@@ -70,7 +73,7 @@ def hours(seconds):
     return fa(f'{seconds//3600}:{seconds//60%60:02d} ساعت')
 
 
-class Window(QMainWindow):
+class Window(ManageActions,StudyActions,QMainWindow):
     def __init__(self,db):
         super().__init__()
         self.db = db
@@ -86,6 +89,8 @@ class Window(QMainWindow):
         self.page = self.index = 0
         self.tracked = self.refresh_stats = None
         self.map_mode = False
+        self.show_course = False
+        self.last_checkpoint = None
         self.help_key = bind_help(self,self.help)
         self.focus = FocusPanel(self)
         self.build()
@@ -143,7 +148,7 @@ class Window(QMainWindow):
         old = self.takeCentralWidget()
         if old:
             old.deleteLater()
-        base = QWidget()
+        base = Surface()
         base.setObjectName('base')
         self.setCentralWidget(base)
         frame = box(base,horizontal=True,spacing=0)
@@ -157,10 +162,23 @@ class Window(QMainWindow):
             emblem(r,'books',41)
             self.brand = one_line(label(r,self.academy_name,'brand',1))
             l.addSpacing(5)
-            self.selector = select(l,[p['name'] for p in db.plans.values()],list(db.plans).index(db.pid),
-                                   self.switch,9)
+            course=row(l,4)
+            self.selector = select(course,[p['name'] for p in db.plans.values()],list(db.plans).index(db.pid),
+                                   self.switch,5)
+            self.selector.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
+            self.selector.setAccessibleName('انتخاب درس یا مسیر')
             self.selector.setToolTip(db.cfg['name'])
-            button(l,'+   مسیر تازه',self.create,'flat')
+            self.delete_button=button(course,'حذف',self.delete_entry,'removeAction')
+            course.setStretch(0,1)
+            self.delete_button.setFixedWidth(48)
+            self.selector.view().setMinimumWidth(245)
+            for idx,plan in enumerate(db.plans.values()):
+                self.selector.setItemData(idx,plan['name'],Qt.ToolTipRole)
+            self.delete_button.setAccessibleName('حذف مسیر '+db.cfg['name'])
+            self.delete_button.setToolTip('حذف کل مسیر «'+db.cfg['name']+'»')
+            edits=row(l,2)
+            button(edits,'+   مسیر تازه',self.choose_path,'flat')
+            button(edits,'تغییر نام',self.change_name,'flat').setToolTip('تغییر نام «'+db.cfg['name']+'»')
             l.addSpacing(4)
             for i in [0,1,4,7,2,3,5,6]:
                 b = button(l,PAGES[i],lambda k=i:self.go(k),'nav')
@@ -172,10 +190,15 @@ class Window(QMainWindow):
         top = row(main,14)
         top.setContentsMargins(24,12,24,7)
         self.heading = label(top,'','title',1)
+        if db.pid:
+            self.search_button=button(top,'جست‌وجو',self.find_lesson,'flat')
+            self.search_key=QShortcut(QKeySequence('Ctrl+K'),base)
+            self.search_key.activated.connect(self.find_lesson)
+            self.search_button.setToolTip('درس، مبحث یا منبع را پیدا کن  •  Ctrl+K')
         self.date_label = label(top,datestr(date.today()),'muted')
         self.guide_button = button(top,'راهنمای استفاده',self.help,'soft',12)
         self.guide_button.setToolTip('راهنمای همین صفحه • F1')
-        self.toggle_theme = shortcut_icon(top,'sun' if self.dark else 'moon',self.appearance,'روشن / تاریک')
+        self.toggle_theme = theme_button(top,self.dark,self.appearance)
         main.addWidget(self.focus)
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -184,15 +207,15 @@ class Window(QMainWindow):
         self.go(0)
 
     def appearance(self):
+        self.transition.clear()
         self.dark = not self.dark
         self.pref.setValue('dark',self.dark)
         theme(self.dark)
         if self.page==4 and self.map_mode:
-            self.flow.setBackgroundBrush(QColor('#12212c' if self.dark else '#eff6f6'))
+            self.flow.setBackgroundBrush(QColor('#11243c' if self.dark else '#f7f9fa'))
             self.flow.draw(self.flow.path,self.flow.offset)
-        from PySide6.QtGui import QIcon
-        from design import object_pixmap
-        self.toggle_theme.setIcon(QIcon(object_pixmap('sun' if self.dark else 'moon',44)))
+        set_theme_icon(self.toggle_theme,self.dark)
+        self.centralWidget().update()
 
     def unlocked(self):
         if self.focus.clock.mode!='idle':
@@ -205,6 +228,8 @@ class Window(QMainWindow):
             self.selector.setCurrentIndex(list(self.db.plans).index(self.db.pid))
             return
         self.db.switch(list(self.db.plans)[i])
+        self.last_checkpoint=None
+        self.show_course = len(self.db.plans)>1
         self.map_mode = False
         self.build()
 
@@ -214,6 +239,7 @@ class Window(QMainWindow):
         dialog = Editor(self,edit,step)
         if dialog.exec():
             self.map_mode = False
+            self.show_course = len(self.db.plans)>1
             self.build()
         dialog.deleteLater()
 
@@ -243,6 +269,8 @@ class Window(QMainWindow):
         self.show_identity()
         widget = Surface()
         l = box(widget,margin=19,spacing=13)
+        if page in (0,1):
+            self.undo_notice(l)
         if not db.pid:
             self.welcome(l)
         else:
@@ -258,37 +286,44 @@ class Window(QMainWindow):
         self.transition.reveal()
 
     def welcome(self,l):
-        self.identity_field(l)
-        hero = card(l,'hero',margin=22)
+        l.setContentsMargins(19,13,19,13)
+        hero = card(l,'hero',margin=16,spacing=8)
         r = row(hero)
-        a = col(r,1,10)
-        label(a,'یادگیری شخصی   /   کاملاً آفلاین','mint')
-        label(a,'مسیر یادگیری‌ات را بساز','heroTitle',wrap=True)
-        label(a,'از یک پوشهٔ آموزشی یا چند خط یادداشت شروع کن. برنامه، درس‌ها را به یک درخت مهارت و تقویم شخصی تبدیل می‌کند.','white',wrap=True)
-        a.addSpacing(6)
-        buttons = row(a)
-        button(buttons,'+   ساخت اولین مسیر',self.create,'mint')
-        button(buttons,'بازیابی پشتیبان',self.restore)
-        buttons.addStretch()
-        r.addWidget(Illustration('books',190))
-        tiles = row(l,13)
-        for img,title,body in [
-            ('folder','۱   منابع را انتخاب کن','چند پوشهٔ فیلم، کتاب یا صوت اضافه کن. می‌توانی فقط تمرین‌های خودت را بنویسی.'),
-            ('pin','۲   مسیر را بچین','هر پوشه یک شاخه است. پیش از شروع، نام، ترتیب و درس‌های هر شاخه را بازبینی کن.'),
-            ('clock','۳   زمان مطالعه را بچین','روزهای آزاد و زمان مطالعه‌ات را مشخص کن. هر روز از اولین درس ناتمام ادامه بده.')]:
-            c = card(tiles,stretch=1)
-            emblem(c,img,64)
-            label(c,title,'heading',wrap=True)
-            label(c,body,'muted',wrap=True)
-            c.addStretch()
+        label(r,'شروع در سه قدم','heroTitle',1)
+        label(r,'کاملاً آفلاین   ·   بدون حساب کاربری','mint')
+        steps=row(hero,12)
+        for n,text in enumerate(QUICK_STEPS,1):
+            step=row(steps,6)
+            label(step,fa(n),'stepNumber')
+            label(step,text,'white',1,True)
+            steps.setStretch(n-1,1)
+        start_choices(l,self.start_path,self,self.example)
+        self.identity_field(l)
         r = row(l)
-        label(r,'درس‌ها و پیشرفت روی این دستگاه ذخیره می‌شوند. فایل‌های اصلی جابه‌جا نمی‌شوند.','muted',1,True)
+        label(r,'اطلاعات روی همین رایانه می‌ماند. برای راهنمای هر بخش F1 را بزن.','muted',1,True)
+        button(r,'بازیابی پشتیبان',self.restore)
+        if self.db.conn.execute('SELECT 1 FROM removed LIMIT 1').fetchone() and not self.pending_undo:
+            button(r,'حذف‌شده‌ها',self.show_removed)
+
+    def example(self,topic):
+        show_guide(self,topic,example=True)
 
     def help(self):
         show_guide(self,PAGE_TOPICS[self.page] if self.db.pid else 'start')
 
     def home(self,l):
         db = self.db
+        if not self.pending_undo and not self.pref.value('quickGuideSeen',False,bool):
+            hint=card(l,margin=10,spacing=4)
+            r=row(hint,5)
+            label(r,QUICK_RETURN if self.shared_view() else QUICK_CLASSIC,'muted',1,True)
+            button(r,'شروع سریع',lambda:show_guide(self,'start'),'flat')
+            def dismiss():
+                self.pref.setValue('quickGuideSeen',True)
+                hint.parentWidget().hide()
+            button(r,'متوجه شدم',dismiss,'flat')
+        if self.all_today(l):
+            return
         today = date.today()
         n,done = len(db.tasks),db.done()
         ix = db.next_index()
@@ -306,7 +341,7 @@ class Window(QMainWindow):
         actions = row(a)
         if done==n:
             button(actions,'دیدن کارنامه',lambda:self.go(5),'mint')
-            button(actions,'مسیر تازه',self.create)
+            button(actions,'مسیر تازه',self.choose_path)
         else:
             button(actions,'ادامهٔ درس' if t['status'] else 'شروع درس',lambda:self.go(1,ix),'mint')
             if t['path'] and ext(t['path']) in VIDEO|AUDIO:
@@ -387,10 +422,12 @@ class Window(QMainWindow):
         if self.page!=1:
             self.go(1,i)
 
-    def open_file(self,root,rel,reveal=False):
+    def open_file(self,root,rel,reveal=False,external=False):
         try:
             target = resolve_file(self.db.roots[root]['path'],rel)
-            if reveal or ext(rel) not in DIRECT:
+            if not reveal and not external and ext(rel)=='pdf':
+                open_pdf(self,self.db,target,root+'/'+rel.casefold())
+            elif reveal or ext(rel) not in DIRECT:
                 subprocess.Popen([str(Path(os.environ['WINDIR'])/'explorer.exe'),'/select,',str(target)])
             elif not QDesktopServices.openUrl(QUrl.fromLocalFile(str(target))):
                 tell(self,'برنامه‌ای برای باز کردن این فایل پیدا نشد. از نمایش در پوشه استفاده کن.')
@@ -406,12 +443,19 @@ class Window(QMainWindow):
         q.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Fixed)
         q.setToolTip(t['title'])
         button(r,'بعدی',lambda:self.go(1,i+1)).setEnabled(i+1<len(db.tasks))
+        button(r,'تغییر نام مبحث',lambda:self.change_name(True),'flat')
+        if len(db.tasks)>1:
+            button(r,'حذف مبحث',lambda:self.delete_entry(True),'removeAction')
         c = card(l,'hero')
         r = row(c)
         a = col(r)
         label(a,' / '.join(db.branches(i)),'mint',wrap=True)
         label(a,t['title'],'heroTitle',wrap=True)
-        label(a,datestr(db.dates[i])+'    ·    '+self.slot_text(i),'white',wrap=True)
+        if t['id'] in db.study['managed']:
+            label(a,'صفحه و تکلیف را در «مطالعه و تمرین» ثبت کن.','white',wrap=True)
+            button(a,'رفتن به مطالعه و تمرین',self.scroll_to_study,'mint')
+        else:
+            label(a,datestr(db.dates[i])+'    ·    '+self.slot_text(i),'white',wrap=True)
         r.addWidget(Illustration(db.badge(i),124,completed=t['status']==2))
         h = row(a)
         if t['path']:
@@ -419,6 +463,8 @@ class Window(QMainWindow):
             if direct:
                 btn = 'پخش بیرونی' if ext(t['path']) in VIDEO|AUDIO else 'مشاهدهٔ فایل'
                 button(h,btn,lambda:self.open_lesson(i),'mint')
+                if ext(t['path'])=='pdf':
+                    button(h,'برنامهٔ بیرونی',lambda:self.open_file(t['root'],t['path'],external=True))
             button(h,'نمایش در پوشه',lambda:self.open_file(t['root'],t['path'],True),
                    'soft' if direct else 'mint')
         h.addStretch()
@@ -428,11 +474,13 @@ class Window(QMainWindow):
         r.addStretch()
         select(r,STATUS,t['status'],lambda value:self.status(i,value),10)
         if t['status']!=2:
-            button(r,'انجام شد',lambda:self.status(i,2),icon=11)
+            button(r,'اتمام مبحث' if t['id'] in db.study['managed'] else 'انجام شد',lambda:self.status(i,2),icon=11)
         elif db.done()<len(db.tasks):
             button(r,'درس ناتمام',lambda:self.go(1,db.next_index()),'flat')
         if self.focus.clock.idx==i and self.focus.clock.mode not in ('idle','complete'):
             label(c,'با ثبت انجام این درس، تایمرش هم پایان می‌یابد.','muted',wrap=True)
+        if t['id'] in db.study['managed']:
+            label(c,'اتمام مبحث فقط تیک آن را می‌زند. پیشرفت کتاب و تکلیف را جدا ثبت کن.','muted',wrap=True)
         self.tracked = label(c,'زمان تایمر این درس   ·   \u200e'+duration(db.seconds(i,manual=False)),'tag',wrap=True)
         r = row(c)
         label(r,'امروز، خارج از تایمر')
@@ -444,6 +492,7 @@ class Window(QMainWindow):
             self.update_total(i)
         manual.valueChanged.connect(save_manual)
         self.update_total(i)
+        self.study_section(l,t)
         c = card(l,margin=15)
         label(c,'یادداشت درس','heading')
         memo(c,t['note'],'چه یاد گرفتی؟ دفعهٔ بعد از کجا شروع می‌کنی؟',lambda x:db.save(i,'note',x))
@@ -490,6 +539,7 @@ class Window(QMainWindow):
         def selected():
             return files[q.currentIndex()]
         open_btn = button(r,'باز کردن',lambda:self.open_file(rid,selected()))
+        external = button(r,'بیرونی',lambda:self.open_file(rid,selected(),external=True),'flat')
         button(r,'در پوشه',lambda:self.open_file(rid,selected(),True))
         hint = label(c,'','muted',wrap=True)
         def describe(*args):
@@ -497,6 +547,7 @@ class Window(QMainWindow):
             q.setToolTip(rel)
             direct = ext(rel) in DIRECT
             open_btn.setVisible(direct)
+            external.setVisible(ext(rel)=='pdf')
             trail = [self.db.roots[rid]['label'],*PurePosixPath(rel).parts[:-1]]
             suffix = '' if direct else '    ·    برای استفاده، فایل را در پوشه ببین.'
             hint.setText('پوشهٔ فایل    '+ ' / '.join('\u2068'+name+'\u2069' for name in trail)+suffix)
@@ -504,9 +555,19 @@ class Window(QMainWindow):
         describe()
 
     def library(self,l):
+        c=card(l,margin=15)
+        a=row(c)
+        label(a,'کتاب، تمرین و امتحان','heading',1,True)
+        button(a,'+  مبحث تازه',lambda:self.study_form('topic'))
+        button(a,'تقویم درس‌ها',self.calendar_dialog,'flat')
+        q=select(c,[t['title'] for t in self.db.tasks],self.db.next_index())
+        r=row(c)
+        button(r,'منبع یا کار تازه',lambda:self.study_form(lid=self.db.tasks[q.currentIndex()]['id']),'primary')
+        button(r,'دیدن منابع مبحث',lambda:self.go(1,q.currentIndex()))
+        r.addStretch()
         c = card(l)
         r = row(c)
-        emblem(r,'folder',54)
+        emblem(r,'folder',66)
         label(r,'پوشه‌ها و درس‌های دستی','heading',1,True)
         button(r,'افزودن یا ویرایش',lambda:self.create(True),'primary')
         label(c,'برای اتصال فایل‌های تازه، ویرایش را بزن و یک پوشه را دوباره اسکن کن. ترتیب درس‌های قبلی حفظ می‌شود.','muted',wrap=True)
@@ -538,6 +599,10 @@ class Window(QMainWindow):
 
     def period(self,l):
         db,j = self.db,self.index
+        if set(db.study['managed']).intersection(t['id'] for t in db.tasks):
+            tools=row(l)
+            label(tools,'اینجا وضعیت مبحث‌ها را می‌بینی. برای صفحه‌های هر روز، تقویم را باز کن.','muted',1,True)
+            button(tools,'برنامهٔ روزانه',lambda:self.calendar_dialog(True),'primary')
         month = self.page==3
         factor = 4 if month else 1
         count = (len(db.weeks)+factor-1)//factor
@@ -552,7 +617,7 @@ class Window(QMainWindow):
         label(r,jalali(db.dates[ids[0]])+'   تا   '+jalali(db.dates[ids[-1]]),'muted')
         c = card(l)
         r = row(c)
-        emblem(r,'cup' if month else 'target',62)
+        emblem(r,'cup' if month else 'target',82)
         label(r,fa(f'{db.done(ids)} از {len(ids)} درس انجام شده'),'heading',1,True)
         label(r,percent(db.done(ids),len(ids)),'value')
         bar(c,db.done(ids),len(ids))
@@ -591,11 +656,16 @@ class Window(QMainWindow):
         done,n = db.done(),len(db.tasks)
         c = card(l,'hero')
         r = row(c)
+        emblem(r,'stats',100)
         a = col(r)
         label(a,'پیشرفت مسیر','mint')
         label(a,fa(f'{done} درس انجام‌شده   ·   {n-done} باقی‌مانده'),'heroTitle',wrap=True)
-        label(a,'پایان طبق زمان‌بندی   ·   '+datestr(db.dates[-1]),'white',wrap=True)
+        if set(db.study['managed']).intersection(t['id'] for t in db.tasks):
+            label(a,'تیک مبحث با پیشرفت هر کتاب و تکلیف جداست.','white',wrap=True)
+        else:
+            label(a,'پایان طبق زمان‌بندی   ·   '+datestr(db.dates[-1]),'white',wrap=True)
         r.addWidget(Ring(done,n))
+        self.study_stats(l)
         r = row(l)
         fields = [metric(r,h,'',icon) for h,icon in [('امروز',10),('۷ روز اخیر',1),('۳۰ روز اخیر',3)]]
         c = card(l)
@@ -641,9 +711,20 @@ class Window(QMainWindow):
 
     def settings(self,l):
         db = self.db
+        r=row(l)
+        label(r,'مسیر انتخابی   ·   '+db.cfg['name'],'heading',1,True)
+        button(r,'تغییر نام',self.change_name,'flat')
+        button(r,'حذف‌شده‌ها',self.show_removed)
         self.identity_field(l)
+        c=card(l,margin=14)
+        r=row(c)
+        label(r,'وقت روزانهٔ همهٔ درس‌ها','heading',1,True)
+        label(r,fa(str(db.study['budget'])+' دقیقه') if db.study['budget'] else 'بدون سقف','tag')
+        button(r,'تغییر زمان',self.set_budget)
         c = card(l)
         r = row(c)
+        preview=Illustration(db.badge(db.next_index()),62)
+        r.addWidget(preview)
         label(r,'برنامهٔ مسیر','heading',1)
         button(r,'زمان‌بندی',lambda:self.create(True,2),'primary')
         label(c,'، '.join(DAYS[d] for d in db.cfg['days'])+'   ·   '+
@@ -651,7 +732,11 @@ class Window(QMainWindow):
         r = row(c)
         label(r,'نشان درس')
         q = badges(r,db.cfg['badge'])
-        q.activated.connect(lambda i:db.config(badge=q.currentData()))
+        q.setAccessibleName('نشان درس')
+        def change_badge(index):
+            db.config(badge=q.itemData(index))
+            preview.set_scene(db.badge(db.next_index()))
+        q.activated.connect(change_badge)
         r.addStretch()
         button(r,'تغییر پوسته',self.appearance)
         motion = checkbox(r,'حرکت نرم',self.motion_enabled)
@@ -669,7 +754,7 @@ class Window(QMainWindow):
         button(r,'بازیابی / ورود',self.restore)
         button(r,'پوشهٔ داده',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(db.folder))))
         label(c,'\u200e'+str(db.path),'muted',wrap=True)
-        label(c,'My Academy   ·   نسخهٔ ۱٫۰٫۳   ·   FARZIFY','tag')
+        label(c,'My Academy   ·   نسخهٔ ۲٫۰٫۵   ·   FARZIFY','tag')
 
         label(c,'کد و مستندات تحت MIT © ۲۰۲۶ FARZIFY  ·  تصاویر با مجوز جداگانه', 'muted', wrap=True)
         label(c,'Qt، PySide6 و Shiboken6 با LGPLv3 و تقویم jalali_core با LGPLv2.1 یا بالاتر. متن مجوزها و راهنمای جایگزینی در پوشهٔ برنامه است.', 'muted', wrap=True)
@@ -702,6 +787,8 @@ class Window(QMainWindow):
                 return tell(self,'در این پشتیبان هیچ مسیری نیست.')
             if tell(self,fa(f"{len(data['plans'])} مسیر بازیابی می‌شود. همهٔ مسیرهای فعلی پس از پشتیبان‌گیری جایگزین می‌شوند. فقط پشتیبان خودت را وارد کن. ادامه می‌دهی؟"),confirm=True):
                 self.db.restore(data,confirmed=True)
+                self.pending_undo=None
+                self.show_course=False
                 self.build()
         except (OSError,ValueError) as e:
             tell(self,e)

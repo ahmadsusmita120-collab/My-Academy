@@ -41,7 +41,9 @@ def main():
                 path = Path(file)
                 if (set(path.parts) & {'.venv','qa','data','backups','temp','creator','.git','__pycache__'}
                     or path.suffix.lower() in {'.sqlite','.sqlite3','.db','.lock','.ini','.log','.pyc'}
-                    or (path.suffix=='.json' and path.name!='baseline.json')):
+                    or (path.suffix=='.json' and path.name!='baseline.json'
+                        and file not in {f'{NAME}/_internal/{module}/version.json'
+                                         for module in ('pypdfium2','pypdfium2_raw')})):
                     raise RuntimeError('Review unexpected file: '+file)
                 if path.suffix in {'.py','.md','.html','.txt','.cmd','.json','.exe','.pyd','.dll'}:
                     raw = z.read(file).lower()

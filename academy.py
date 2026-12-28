@@ -17,7 +17,8 @@ from subjects import TITLES, match
 BUNDLE = Path(__file__).resolve().parent
 DAYS = ['شنبه','یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه']
 STATUS = ['باقی‌مانده','در حال انجام','انجام‌شده']
-SCHEMA = 'academy.public/1'
+LEGACY_SCHEMA = 'academy.public/1'
+SCHEMA = 'academy.public/2'
 MAX_SIZE = 128*1024*1024
 
 
@@ -107,7 +108,11 @@ def validate_plan(p):
 
 
 def validate(data):
-    check(data.keys()=={'format','active','plans'} and data['format']==SCHEMA and isinstance(data['plans'],list))
+    from study import validate_study
+    fields={'format','active','plans'}
+    if data['format']==SCHEMA:
+        fields.add('study')
+    check(data.keys()==fields and data['format'] in (LEGACY_SCHEMA,SCHEMA) and isinstance(data['plans'],list))
     seen = set()
     names = set()
     plans = set()
@@ -138,6 +143,8 @@ def validate(data):
             for d,v in t['logged'].items():
                 check(date.fromisoformat(d).isoformat()==d and integer(v,0,10**10))
     check(data['active'] in plans or (not plans and data['active']==''))
+    if data['format']==SCHEMA:
+        validate_study(data['study'],seen)
     return data
 
 
@@ -177,12 +184,28 @@ class Store:
         self.path = self.folder/'learning.sqlite3'
         self.conn = sqlite3.connect(self.path)
         self.conn.execute('PRAGMA foreign_keys=ON')
+        tables = {r[0] for r in self.conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if 'plans' in tables and 'study_state' not in tables:
+            # Keep a complete restorable v1 database before the first DDL, even if an
+            # old daily JSON file already exists. Never rotate this copy as a daily.
+            dest = self.backups/('before-v2-'+datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.sqlite3')
+            old = sqlite3.connect(dest)
+            try:
+                self.conn.backup(old)
+                if old.execute('PRAGMA quick_check').fetchall()!=[('ok',)]:
+                    raise ValueError('پایگاه قبلی نیاز به بررسی دارد.')
+            finally:
+                old.close()
         self.conn.executescript("""
             CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, config TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS lessons (id TEXT PRIMARY KEY, plan TEXT NOT NULL
                 REFERENCES plans(id) ON DELETE CASCADE, pos INTEGER NOT NULL, content TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS sequence ON lessons(plan,pos);
             CREATE TABLE IF NOT EXISTS current (singleton INTEGER PRIMARY KEY CHECK(singleton=1), pid TEXT);
+            CREATE TABLE IF NOT EXISTS study_state (singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                content TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS removed (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+                stamp TEXT NOT NULL, pid TEXT NOT NULL, lid TEXT NOT NULL, item TEXT NOT NULL, filename TEXT NOT NULL);
         """)
         self.reload()
         if self.pid:
@@ -192,6 +215,9 @@ class Store:
         self.conn.close()
 
     def reload(self):
+        from study import empty_study
+        row = self.conn.execute('SELECT content FROM study_state WHERE singleton=1').fetchone()
+        self.study = json.loads(row[0]) if row else empty_study()
         self.plans = {k:json.loads(v) for k,v in self.conn.execute('SELECT id,config FROM plans ORDER BY rowid')}
         active = self.conn.execute('SELECT pid FROM current').fetchone()
         self.pid = active[0] if active else ''
@@ -213,8 +239,20 @@ class Store:
                 self.weeks.setdefault((d-self.dates[0]).days//7,[]).append(i)
 
     def snapshot(self):
-        return dict(format=SCHEMA,active=self.pid,plans=[dict(config=p,lessons=self._tasks(k))
+        return dict(format=SCHEMA,active=self.pid,study=self.study,plans=[dict(config=p,lessons=self._tasks(k))
                     for k,p in self.plans.items()])
+
+    def _write_study(self,state):
+        from study import validate_study
+        validate_study(state,{r[0] for r in self.conn.execute('SELECT id FROM lessons')})
+        self.conn.execute('INSERT OR REPLACE INTO study_state VALUES (1,?)',(encode(state),))
+
+    def update_study(self,**changes):
+        self.daily()
+        state = {**self.study,**changes}
+        with self.conn:
+            self._write_study(state)
+        self.study = state
 
     def export(self,path):
         path = Path(path)
@@ -263,6 +301,7 @@ class Store:
                               ((t['id'],p['id'],i,encode(t)) for i,t in enumerate(ts)))
 
     def restore(self,data,*,confirmed=False):
+        from study import empty_study
         if not confirmed:
             raise PermissionError('بازیابی نیاز به تأیید دارد.')
         validate(data)
@@ -272,6 +311,7 @@ class Store:
             self.conn.execute('DELETE FROM plans')
             for item in data['plans']:
                 self._write(item['config'],item['lessons'])
+            self._write_study(data.get('study',empty_study()))
             self._select(data['active'])
         self.reload()
 
@@ -281,15 +321,17 @@ class Store:
             self._select(pid)
         self.reload()
 
-    def apply(self,p,ts):
+    def apply(self,p,ts,*,study=None):
         if any(x!=p['id'] and v['name'].casefold()==p['name'].casefold() for x,v in self.plans.items()):
             raise ValueError('این نام را قبلاً انتخاب کرده‌ای. یک نام متمایز بنویس.')
-        validate(dict(format=SCHEMA,active=p['id'],plans=[dict(config=p,lessons=ts)]))
+        validate(dict(format=LEGACY_SCHEMA,active=p['id'],plans=[dict(config=p,lessons=ts)]))
         if p['id'] in self.plans:
             check(p['id']==self.pid and {t['id'] for t in self.tasks} <= {t['id'] for t in ts})
             self.backup('before-edit')
         with self.conn:
             self._write(p,ts)
+            if study is not None:
+                self._write_study(study)
             self._select(p['id'])
         self.reload()
         self.daily()
@@ -314,6 +356,20 @@ class Store:
 
     def save_focus(self,**kw):
         self.config(focus={**self.focus,**kw})
+
+    def rename_entry(self,name,lid=''):
+        name=name.strip()
+        if not name or len(name)>(180 if lid else 100):
+            raise ValueError('یک نام کوتاه و غیرخالی انتخاب کن.')
+        if lid:
+            i=next((i for i,t in enumerate(self.tasks) if t['id']==lid),None)
+            if i is None:
+                raise ValueError('این مبحث در مسیر انتخابی نیست.')
+            self.save(i,'title',name)
+        else:
+            if any(k!=self.pid and p['name'].strip().casefold()==name.casefold() for k,p in self.plans.items()):
+                raise ValueError('این نام را قبلاً انتخاب کرده‌ای. یک نام متمایز بنویس.')
+            self.config(name=name)
 
     def credit(self,i,entries):
         logs = Counter(self.tasks[i]['logged'])

@@ -6,7 +6,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 import os, shutil, sys, subprocess, tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '1.0.3'
+VERSION = '2.0.5'
 APP = ROOT/'dist'/VERSION/'My-Academy'
 OUT = ROOT/'release'/VERSION
 NAME = 'My-Academy'
@@ -18,12 +18,15 @@ def package():
         raise RuntimeError('Review CPython notices before changing Python 3.13.7')
     for package, expected in [('PySide6_Essentials', QT), ('shiboken6', QT),
                               ('jdatetime', '6.1.1'), ('jalali_core', '1.0.1'),
-                              ('pyinstaller', '6.22.3')]:
+                              ('pyinstaller', '6.22.3'), ('pypdfium2','5.16.1')]:
         if distribution(package).version != expected:
             raise RuntimeError('Review licenses for '+package)
     OUT.mkdir(parents=True,exist_ok=True)
     licenses = APP/'licenses'
     shutil.copytree(ROOT/'licenses',licenses,dirs_exist_ok=True)
+    pdf = distribution('pypdfium2')
+    notices = next(pdf.locate_file(x).parent for x in pdf.files if x.name=='METADATA')/'licenses'
+    shutil.copytree(notices,licenses/'pdfium',dirs_exist_ok=True)
     for dep,file in [('PyInstaller','COPYING.txt'),('jdatetime','LICENSE'),('jalali_core','LICENSE')]:
         info = distribution(dep)
         src = next(info.locate_file(x) for x in info.files if x.name==file and 'licenses' in x.parts)

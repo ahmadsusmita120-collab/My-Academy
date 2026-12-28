@@ -14,5 +14,5 @@ if not exist temp mkdir temp
 ".venv\Scripts\python.exe" tools\make_guide.py || exit /b 1
 ".venv\Scripts\python.exe" -m unittest discover -s tests -v || exit /b 1
 ".venv\Scripts\python.exe" main.py --verify-ui || exit /b 1
-".venv\Scripts\python.exe" -m PyInstaller --clean --distpath dist\1.0.3 --noconfirm My-Academy.spec || exit /b 1
+".venv\Scripts\python.exe" -m PyInstaller --clean --distpath dist\2.0.5 --noconfirm My-Academy.spec || exit /b 1
 ".venv\Scripts\python.exe" tools\package.py || exit /b 1

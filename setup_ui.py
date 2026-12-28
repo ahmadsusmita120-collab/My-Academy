@@ -6,14 +6,14 @@ import jdatetime
 
 from PySide6.QtCore import QThread, Qt, QTime, QSize, Signal
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFileDialog,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog,
     QHeaderView, QLineEdit, QMessageBox, QPlainTextEdit, QScrollArea, QSpinBox,
     QStackedWidget, QTimeEdit, QTreeWidget, QTreeWidgetItem, QWidget, QAbstractItemView)
 from academy import fa, jalali, DAYS, calendar, lesson, new_plan, uid
 from catalog import MODES, file_title, classify, kind, local_path, manual_lines, scan
 from design import box, row, card, label, button, emblem, object_pixmap
 from subjects import TITLES
-from motion import Surface
+from motion import Sheet,Surface
 from help_ui import bind_help, show_guide
 from guide_content import EDITOR_TOPICS
 
@@ -27,7 +27,9 @@ def tell(parent,text,title=None,confirm=False):
     m.setTextFormat(Qt.PlainText)
     m.setText(str(text))
     if confirm:
-        yes = m.addButton('تأیید',QMessageBox.AcceptRole)
+        yes = m.addButton(confirm if isinstance(confirm,str) else 'تأیید',QMessageBox.AcceptRole)
+        if isinstance(confirm,str) and confirm.startswith('حذف'):
+            yes.setObjectName('removeAction')
         no = m.addButton('انصراف',QMessageBox.RejectRole)
         m.setDefaultButton(no)
         m.setEscapeButton(no)
@@ -112,7 +114,7 @@ class Reader(QThread):
             self.result.emit(str(e))
 
 
-class Editor(QDialog):
+class Editor(Sheet):
     def __init__(self,parent,edit=False,step=0):
         super().__init__(parent)
         self.db = parent.db
@@ -159,6 +161,7 @@ class Editor(QDialog):
 
     def goto(self,step):
         self.stack.setCurrentIndex(step)
+        self.stack.currentWidget().verticalScrollBar().setValue(0)
         self.prev.setVisible(step>0)
         self.title.setText(['چه چیزی می‌خواهی یاد بگیری؟','چیدمان درخت مهارت','چه زمانی مطالعه می‌کنی؟'][step])
         self.counter.setText(fa(f'گام {step+1} از ۳'))
@@ -175,11 +178,13 @@ class Editor(QDialog):
         c = card(l,margin=14)
         r = row(c)
         self.name = line(r,'نام مسیر، مثلاً طراحی فضا',self.p['name'],100)
+        self.name.setAccessibleName('نام مسیر')
         self.badge = badges(r,self.p['badge'])
         self.goal = line(c,'هدف اختیاری • در پایان چه کاری می‌خواهی انجام بدهی؟',self.p['goal'])
         c = card(l,margin=14,spacing=7)
         r = row(c)
         label(r,'پوشه‌های آموزش','heading',1)
+        button(r,'درس دستی',self.start_manual,'flat')
         self.mode = QComboBox()
         self.mode.addItems(MODES)
         r.addWidget(self.mode)
@@ -205,11 +210,16 @@ class Editor(QDialog):
         label(c,'درس دستی یا تمرین شخصی','heading')
         label(c,'هر خط یک درس است. برای ساخت شاخه از علامت > بین نام فصل و درس استفاده کن.','muted',wrap=True)
         self.raw = QPlainTextEdit()
+        self.raw.setAccessibleName('درس دستی، هر خط یک درس')
         self.raw.setPlaceholderText('فصل اول > آشنایی با ابزارها\nفصل اول > تمرین مستقل')
         self.raw.setMinimumHeight(76)
         self.raw.setMaximumHeight(130)
         c.addWidget(self.raw,1)
         l.addStretch()
+
+    def start_manual(self):
+        self.stack.currentWidget().ensureWidgetVisible(self.raw)
+        self.raw.setFocus()
 
     def refresh_roots(self):
         self.roots.clear()
@@ -521,7 +531,14 @@ class Editor(QDialog):
                 if self.path.text().strip():
                     return self.begin(self.path.text().strip().strip('"'))
                 if not self.name.text().strip():
+                    self.stack.currentWidget().ensureWidgetVisible(self.name)
+                    self.name.setFocus()
                     raise ValueError('نامی برای مسیر انتخاب کن.')
+                if any(pid!=self.p['id'] and p['name'].strip().casefold()==self.name.text().strip().casefold()
+                       for pid,p in self.db.plans.items()):
+                    self.name.setFocus()
+                    self.name.selectAll()
+                    raise ValueError('این نام را قبلاً انتخاب کرده‌ای. برای مسیر تازه نام دیگری بنویس.')
                 self.p.update(name=self.name.text().strip(),goal=self.goal.text().strip(),badge=self.badge.currentData())
                 self.items.extend(lesson(t,s) for s,t in manual_lines(self.raw.toPlainText()))
                 self.raw.clear()

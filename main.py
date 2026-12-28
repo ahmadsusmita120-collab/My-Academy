@@ -25,8 +25,22 @@ def verify(app,folder):
     guide = Guide(window)
     guide.show()
     app.processEvents()
+    from help_ui import illustration
+    from guide_content import PICTURES
+    from PySide6.QtGui import QPixmap
+    from illustration import SCENES,artwork
+    for scene in SCENES:
+        assert not artwork(scene).isNull(),scene
+    for key in PICTURES:
+        assert not QPixmap(str(illustration(key))).isNull()
+    guide.query.setText('عقب افتادم')
+    assert guide.topic=='catchup'
     guide.query.setText('تایمر')
     assert guide.topic=='timer'
+    guide.query.setText('حذف درس')
+    assert guide.topic=='delete'
+    guide.query.setText('تغییر نام')
+    assert guide.topic=='find'
     guide.close()
     editor = Editor(window)
     editor.name.setText('مسیر آزمایش')
@@ -47,10 +61,46 @@ def verify(app,folder):
     window.map_toggle()
     window.appearance()
     app.processEvents()
+    # Test the packaged calendar, resource store and PDF renderer in this temporary profile.
+    from study_forms import StudyEditor
+    from study_ui import CalendarDialog
+    from reader import ReaderDialog
+    from PySide6.QtGui import QPdfWriter,QPainter
+    source=folder/'test.pdf'
+    writer=QPdfWriter(str(source))
+    painter=QPainter(writer)
+    painter.drawText(300,300,'Test')
+    writer.newPage()
+    painter.drawText(300,300,'Page 2')
+    painter.end()
+    del writer
+    d=StudyEditor(window,'attach',db.tasks[1]['id'],kind='pdf')
+    d.source.setText(str(source))
+    d.last.setValue(2)
+    d.save()
+    item=db.study['items'][0]
+    reader=ReaderDialog(window,db,source,item['id'])
+    reader.show()
+    app.processEvents()
+    reader.move(1)
+    assert not reader.picture.pixmap().isNull() and db.study['marks'][item['id']]==2
+    reader.reject()
+    window.go(0)
+    dialog=CalendarDialog(window)
+    dialog.show_table(True)
+    assert dialog.tree.topLevelItemCount()>=7
+    dialog.reject()
     window.close()
     db.close()
     db = Store(folder)
     assert db.tasks[0]['status']==2
+    assert db.study['marks'][item['id']]==2
+    from removal import remove,recover
+    before=db.snapshot()
+    token=remove(db,db.pid,confirmed=True)
+    assert not db.pid and not db.plans and source.exists()
+    recover(db,token,confirmed=True)
+    assert db.snapshot()==before
     db.close()
 
 

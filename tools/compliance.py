@@ -14,6 +14,7 @@ CACHE = ROOT / "temp" / "qt-source"
 INDEX = ROOT / "licenses" / "Qt-SHA256.txt"
 MODULES = ("pyside-setup", "qtbase", "qtimageformats", "qtsvg", "qttranslations")
 PY_PACKAGES = ("PySide6", "shiboken6", "jalali_core")
+PDFIUM_DLL = "8ce04d95762c702e1ca4ad22dc32cb3fbc196db80d77dfc9b5682059cb127eaa"
 
 
 def pins():
@@ -113,6 +114,14 @@ def include_sources(licenses):
 
 
 def verify_tree(app):
+    check_digest(app/'_internal'/'pypdfium2_raw'/'pdfium.dll',PDFIUM_DLL)
+    for name in ('LICENSES/BSD-3-Clause.txt','LICENSES/Apache-2.0.txt','BUILD_LICENSES/pdfium.txt'):
+        if not (app/'licenses'/'pdfium'/name).stat().st_size:
+            raise ValueError(name)
+    for package in ('pypdfium2','pypdfium2_raw'):
+        src=Path(__import__(package).__file__).parent
+        for f in (['version.json','pdfium.dll'] if package.endswith('raw') else ['version.json']):
+            check_digest(app/'_internal'/package/f,sha256((src/f).read_bytes()).hexdigest())
     for name in ("LICENSE", "ASSETS.md", "THIRD_PARTY.md", "licenses/Qt-NOTICES.txt",
                  "licenses/GPL-3.0.txt", "licenses/LGPL-3.0.txt", "licenses/jalali_core.txt",
                  "licenses/Python.txt", "licenses/Vazirmatn.txt", "licenses/jdatetime.txt",

@@ -5,15 +5,16 @@ from base64 import b64decode
 import re
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from PySide6.QtCore import Qt,QTimer
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication,QLineEdit
+from PySide6.QtWidgets import QApplication,QLineEdit,QPushButton,QLabel
 
 from academy import Store,new_plan,lesson
 from design import init,theme
-from guide_content import TOPICS,PAGE_TOPICS,EDITOR_TOPICS
-from help_ui import Guide
+from guide_content import TOPICS,PAGE_TOPICS,EDITOR_TOPICS,PICTURES,QUICK,RELATED,STARTS
+from help_ui import Guide,Picture
 from setup_ui import Editor
 from window import Window
 from tools.make_guide import render
@@ -55,6 +56,92 @@ class HelpTests(unittest.TestCase):
     def test_empty_and_f1(self):
         self.inspect_modal('start',self.window.guide_button.click)
         self.inspect_modal('start',lambda: QTest.keyClick(self.window,Qt.Key_F1))
+        self.assertFalse(self.db.plans)
+
+    def test_examples_can_launch_without_seeding(self):
+        state=self.db.snapshot()
+        for mode,_,name,_,action,key in STARTS:
+            target=next(b for b in self.window.scroll.widget().findChildren(QPushButton)
+                        if b.accessibleName()=='مثال '+name)
+            seen=[]
+            def choose():
+                d=app.activeModalWidget()
+                if isinstance(d,Guide):
+                    image=d.scroll.widget().findChild(QLabel,'guidePicture')
+                    seen.append((d.topic,d.action.text(),image.isVisible()))
+                    d.action.click()
+            QTimer.singleShot(60,choose)
+            with patch.object(self.window,'start_path') as launch:
+                target.click()
+                self.assertEqual(seen,[(key,action,True)])
+                launch.assert_called_once_with(mode)
+        self.assertEqual(state,self.db.snapshot())
+
+    def test_examples_and_zoom_at_minimum_size(self):
+        g=Guide(self.window,'start')
+        g.resize(700,440)
+        g.show()
+        for k in PICTURES:
+            g.jump(k)
+            view=g.scroll.widget()
+            next(b for b in view.findChildren(QPushButton) if b.text()=='مثال تصویری').click()
+            QTest.qWait(20)
+            image=view.findChild(QLabel,'guidePicture')
+            self.assertTrue(image.isVisible() and not image.pixmap().isNull(),k)
+            self.assertLessEqual(image.pixmap().width(),image.width(),k)
+            self.assertEqual(g.scroll.horizontalScrollBar().maximum(),0,k)
+            zoom=Picture(g,k)
+            zoom.show()
+            zoom.full.click()
+            app.processEvents()
+            self.assertEqual(zoom.image.size(),zoom.pix.size())
+            zoom.close()
+        g.close()
+
+    def test_search_words_and_related(self):
+        g=Guide(self.window,'review')
+        for q,topic in [('عقب افتادم','catchup'),('ثبت صفحه','progress'),('كتاب کاغذی','paper'),
+                        ('تکلیف','school'),('pdf','reader'),('نشان درس','settings'),('سه بعدی','settings')]:
+            g.query.setText(q)
+            self.assertEqual(g.topic,topic,q)
+        g.jump('start')
+        next(b for b in g.scroll.widget().findChildren(QPushButton) if b.text()=='کتاب کاغذی').click()
+        self.assertEqual(g.topic,'paper')
+        self.assertEqual(g.query.text(),'')
+        g.close()
+
+    def test_quick_hint_dismissal_does_not_change_profile(self):
+        plan=new_plan()
+        plan.update(name='ریاضی',days=[0],duration=25)
+        self.db.apply(plan,[lesson('تمرین')])
+        self.window.build()
+        before=self.db.snapshot()
+        def find_hint():
+            return [b for b in self.window.scroll.widget().findChildren(QPushButton) if b.text()=='متوجه شدم']
+        find_hint()[0].click()
+        self.window.go(0)
+        self.assertFalse(find_hint())
+        self.assertEqual(self.db.snapshot(),before)
+        self.inspect_modal('today',self.window.guide_button.click)
+
+    def test_study_context_keeps_unsaved_inputs(self):
+        from study_forms import StudyEditor
+        d=StudyEditor(self.window,'school',kind='task')
+        d.name.setText('علوم')
+        d.show()
+        for kind,expected in [('task','school'),('book','paper'),('video','lesson'),('pdf','reader')]:
+            d.kind.setCurrentIndex(d.kind.findData(kind))
+            seen=[]
+            def close():
+                modal=app.activeModalWidget()
+                if isinstance(modal,Guide):
+                    seen.append(modal.topic)
+                    modal.reject()
+            QTimer.singleShot(60,close)
+            next(b for b in d.findChildren(QPushButton) if b.text()=='راهنما').click()
+            self.assertEqual(seen,[expected])
+            self.assertEqual(d.name.text(),'علوم')
+        d.reject()
         self.assertFalse(self.db.plans)
 
     def test_each_context(self):
@@ -126,9 +213,15 @@ class HelpTests(unittest.TestCase):
             self.assertIn(f'href="#{k}"',output)
             self.assertIn(f'id="{k}"',output)
         images=re.findall(r'src="data:image/png;base64,([^"]+)"',output)
-        self.assertEqual(len(images),len(TOPICS)+1)
+        self.assertEqual(len(images),len(TOPICS)+len(PICTURES))
         root=Path(__file__).resolve().parents[1]
-        originals=[root/'docs/welcome.png']+[root/'assets'/(t.icon+'.png') for t in TOPICS.values()]
+        originals=[root/'docs/welcome.png']
+        for key,t in TOPICS.items():
+            originals.append(root/'assets'/(t.icon+'.png'))
+            if key in PICTURES and key!='start':
+                originals.append(root/'assets'/'guide'/(PICTURES[key]+'.png'))
+            self.assertIn(QUICK[key],output)
+            self.assertTrue(set(RELATED[key]).issubset(TOPICS))
         for image,original in zip(images,originals):
             self.assertEqual(b64decode(image,validate=True),original.read_bytes())
         self.assertNotIn('src="http',output)

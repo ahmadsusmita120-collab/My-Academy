@@ -1,10 +1,15 @@
 {
   "product": "My Academy",
-  "version": "1.0.3",
-  "date": "2026-12-25",
+  "version": "2.0.5",
+  "date": "2026-12-28",
   "distribution": "local-only",
   "platform": "Windows x64",
-  "format": "academy.public/1",
+  "format": "academy.public/2",
+  "accepts": [
+    "academy.public/1",
+    "academy.public/2"
+  ],
+  "pre_upgrade_copy": "before-v2-*.sqlite3",
   "python": "3.13.7",
   "sqlite": "3.50.4",
   "packages": {
@@ -12,30 +17,57 @@
     "jdatetime": "6.1.1",
     "pyinstaller": "6.22.3",
     "jalali_core": "1.0.1",
-    "shiboken6": "6.12.1"
+    "shiboken6": "6.12.1",
+    "pypdfium2": "5.16.1",
+    "pdfium": "161.0.8216.0"
   },
   "tests": {
-    "ui_and_help": 28,
+    "ui_and_help": 33,
     "storage_calendar_and_focus": 18,
     "failed": 0,
-    "release_notices": 4,
-    "total": 50
+    "release_notices": 5,
+    "study_model_and_upgrade": 15,
+    "study_ui_and_pdf": 10,
+    "total": 110,
+    "scoped_actions_and_recovery": 18,
+    "appearance": 11
   },
   "extracted_verify_exit": 0,
   "initial_counts": {
     "paths": 0,
     "lessons": 0
   },
-  "exe_sha256": "2970ee3545a438e509d388bfdc0ccc43694606a32029474bb7490e63ce8da339",
-  "windows_zip_sha256": "b1e74c4c0c9ee345d4dd04227ca51fd22732e9e87ee5284eb2ca487efb4fad64",
-  "windows_zip_bytes": 108007001,
-  "windows_files": 211,
+  "exe_sha256": "6d8a6afcd5e27a71f43e4810939fb31fdfd26544c74fb3deb0f67f380dcfee09",
+  "windows_zip_sha256": "3221b33b72f7e888f2a4601b25e43dbacb2cfab7cd2e445e89a9b8b885cc017c",
+  "windows_zip_bytes": 114719606,
+  "windows_files": 267,
   "qt_platform": "offscreen",
   "scenarios": [
     "architecture",
-    "python"
+    "python",
+    "paper-and-classroom",
+    "multiple-path-budget",
+    "offline-pdf",
+    "upgrade-from-1.0.3",
+    "quick-start-and-contextual-help",
+    "upgrade-from-2.0.1",
+    "delete-and-recover",
+    "find-and-rename",
+    "multi-course-filter",
+    "upgrade-from-2.0.2",
+    "minimal-light-and-frosted-dark",
+    "switch-during-focus",
+    "remember-appearance",
+    "upgrade-from-2.0.3",
+    "3d-badges-in-both-themes",
+    "smoked-glass-text-contrast",
+    "responsive-welcome",
+    "upgrade-from-2.0.4",
+    "orosi-dark-theme",
+    "entry-button-contrast",
+    "light-theme-pixel-comparison"
   ],
-  "help_topics": 12,
+  "help_topics": 26,
   "license": "MIT",
   "assets": "ASSETS.md",
   "publisher": "FARZIFY",
@@ -47,8 +79,9 @@
     "jalali_core"
   ],
   "decoded_test_clips_in_1_0_2": 10,
+  "help_pictures": 16,
   "publication_branch": "main",
-  "release_tag": "v1.0.3",
+  "release_tag": "v2.0.5",
   "commit_identity": "FARZIFY / GitHub noreply",
-  "public_assets_folder": "release/1.0.3/github-assets"
+  "public_assets_folder": "release/2.0.5/github-assets"
 }
